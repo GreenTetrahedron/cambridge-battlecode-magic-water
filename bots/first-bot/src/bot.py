@@ -1,4 +1,5 @@
 """Champion decisions. main.py dispatches here after the draft."""
+from enum import Enum
 import struct
 from randomness import below
 
@@ -89,11 +90,20 @@ def farm_camps(bot):
         attack_first_in_range(cambc.vision.camps())
 
 
+PlayingState = Enum('PlayingState', [
+    ('SEARCHING', 1),
+    ('RECALLING', 2),
+    ('ATTACKING', 3),
+    ('RUNNING', 4)
+])
+
+
 class Bot:
     def __init__(self):
         # Per-champion state survives between turns. Pick one stat and keep buying it.
         self.chosen_stat = None
         self.camp_layout = None
+        self.state = PlayingState.SEARCHING
 
     def buy_items(self):
         # Spend only on power shards of the randomly chosen stat.
@@ -104,55 +114,25 @@ class Bot:
         if count and me.can_buy(item, count):
             me.buy(item, count)
 
+    def run():
+        pass
+
+    def recall():
+        pass
+
+    def attack():
+        pass
+
+    def search():
+        pass
+
     def play_turn(self):
-        # Initialise this champion's build and read the draft message once.
-        if self.chosen_stat is None:
-            self.chosen_stat = below(3)
-            print("draft:", bytes(cambc.DraftMemoryBuffer())[:11].decode())
-
-        # Read before writing: little-endian u32 at shared-memory byte offset zero.
-        data = bytearray(4)
-        cambc.shared_memory.read(0, data)
-        print("shared round:", struct.unpack("<I", data)[0])
-        cambc.shared_memory.write(0, struct.pack("<I", cambc.round_number()))
-
-        # Priorities: shop and recall, attack enemies in range, bank gems, then farm.
-        me = cambc.me()
-
-        # Leave channels running and skip turns where we cannot act.
-        if (not me.is_alive() or me.is_recalling() or me.is_submitting_gems() or me.is_teleporting()
-                or (not me.can_move() and not me.can_attack())):
-            return
-
-        # Shop before leaving spawn.
-        at_spawn = game_map.spawn_region(Team.ALLY).is_set(me.position())
-        if at_spawn:
-            self.buy_items()
-
-        # Recall immediately when badly hurt away from spawn.
-        if not at_spawn and me.health() < me.max_health() * 0.35:
-            me.recall()
-            return
-
-        # Attack the first enemy champion already in range.
-        if attack_first_in_range(cambc.vision.champions(Team.ENEMY)):
-            return
-
-        # Bank any carried gems before farming.
-        if me.gem_count() > 0:
-            # Union all altar approach tiles: the field chooses the nearest reachable altar.
-            goals = cambc.Bitboard()
-            for altar in game_map.altars().positions():
-                if cambc.vision.has_altar_lock(altar):
-                    continue
-                if distance(me.position(), altar) <= cambc.constants.SUBMIT_GEMS_RANGE:
-                    me.submit_gems(altar)
-                    return
-                goals |= tiles_around(altar, cambc.constants.SUBMIT_GEMS_RANGE)
-            move_towards_closest(goals)
-            return
-
-        farm_camps(self)
-
-        me.set_priority(1 + below(100))
-
+        match self.state:
+            case PlayingState.RUNNING:
+                self.run()
+            case PlayingState.RECALLING:
+                self.recall()
+            case PlayingState.ATTACKING:
+                self.attack()
+            case _:  # Default to searching
+                self.search()
