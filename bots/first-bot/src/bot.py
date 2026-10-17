@@ -15,13 +15,7 @@ import cambc
 from cambc import game_map
 
 # Team.ALLY / Team.ENEMY are relative to this bot. ItemType names shop items.
-# Vec2 is a map coordinate; the eight compass constants are unit steps (north = +y).
-Team, Item, Vec2 = cambc.Team, cambc.ItemType, cambc.Vec2
-
-DIRECTIONS = (
-    Vec2.NORTH, Vec2.NORTH_EAST, Vec2.EAST, Vec2.SOUTH_EAST,
-    Vec2.SOUTH, Vec2.SOUTH_WEST, Vec2.WEST, Vec2.NORTH_WEST,
-)
+Team, Item = cambc.Team, cambc.ItemType
 
 # Shared memory (8 bytes): each non-zero byte is a claimed camp-group handle (+1).
 # Up to MAX_CLAIMANTS allies may reserve the same group (two per camp).
@@ -385,18 +379,19 @@ def can_safely_recall():
 
 
 # Finite state machine for this champion. Bot.state persists across turns.
+# The map layout (camps, altars, terrain) is static and known from turn 0, so there
+# is no exploration state: idle champions default to TARGETTING the nearest camp.
 PlayingState = Enum('PlayingState', [
-    ('SEARCHING', 1),
-    ('RECALLING', 2),
-    ('ATTACKING', 3),
-    ('TARGETTING', 4),
-    ('CAPTURING', 5),
-    ('DEPOSITING', 6),
-    ('FLEEING', 7),
+    ('TARGETTING', 1),
+    ('ATTACKING', 2),
+    ('CAPTURING', 3),
+    ('DEPOSITING', 4),
+    ('RECALLING', 5),
+    ('FLEEING', 6),
 ])
 
 # States where we are free to peel off onto a newly spotted unclaimed camp.
-_FREE_STATES = (PlayingState.SEARCHING, PlayingState.TARGETTING)
+_FREE_STATES = (PlayingState.TARGETTING,)
 
 
 class Bot:
@@ -404,9 +399,7 @@ class Bot:
         # Instance fields survive between play_turn calls (one Bot per champion).
         self.chosen_stat = None       # 0/1/2 → strength / focus / health shards
         self.camp_layout = None       # cached (all spawn tiles, [(group, tiles), ...])
-        self.explored = cambc.Bitboard()  # union of tiles we have ever seen
-        self.map_tile_count = None    # width * height, for the 50% explore check
-        self.state = PlayingState.SEARCHING
+        self.state = PlayingState.TARGETTING
         self.claim_slot = None        # index into the 8-byte shared claim table
         self.claimed_group = None     # CampGroup we reserved, if any
 
@@ -418,12 +411,6 @@ class Bot:
         count = me.gold_count() // item.cost()
         if count and me.can_buy(item, count):
             me.buy(item, count)
-
-    def mark_explored(self):
-        # Vision is personal: only tiles this champion (plus its ward) can see.
-        self.explored |= cambc.vision.visible_tiles()
-        if self.map_tile_count is None:
-            self.map_tile_count = game_map.width() * game_map.height()
 
     def try_opportunistic_camp(self):
         """If free and a living camp still has a free slot, claim it and attack."""
@@ -444,13 +431,13 @@ class Bot:
         return True
 
     def recall(self):
-        """RECALLING: channel home; after landing on spawn, switch to SEARCHING."""
+        """RECALLING: channel home; after landing on spawn, switch to TARGETTING."""
         me = cambc.me()
         # Recall completes at turn start. Remaining on spawn until turn end heals fully.
         if at_ally_spawn() and not me.is_recalling():
             self.buy_items()
             release_claim(self)
-            self.state = PlayingState.SEARCHING
+            self.state = PlayingState.TARGETTING
             return
 
         if me.is_recalling():
@@ -472,7 +459,7 @@ class Bot:
         """FLEEING: low HP and cannot recall — break contact toward ally spawn."""
         me = cambc.me()
         if me.health() >= me.max_health() * 0.5 or at_ally_spawn():
-            self.state = PlayingState.SEARCHING
+            self.state = PlayingState.TARGETTING
             return
 
         # If the coast cleared, try recalling instead of walking the whole way.
@@ -514,63 +501,14 @@ class Bot:
         # Bag empty: deposit finished this channel. Contest enemies at the altar next.
         if attack_first_in_range(cambc.vision.champions(Team.ENEMY)):
             return
-        self.state = PlayingState.SEARCHING
-
-    def search(self):
-        """SEARCHING: explore unseen ground until half the map is known."""
-        self.mark_explored()
-        if self.try_opportunistic_camp():
-            return
-
-        if self.explored.count() >= self.map_tile_count * 0.5:
-            self.state = PlayingState.TARGETTING
-            self.targetting()
-            return
-
-        origin = cambc.me().position()
-        # Walkable = not walls/holes/altars. Unexplored = walkable tiles never seen.
-        walkable = ~(game_map.walls() | game_map.holes() | game_map.altars())
-        unexplored = (~self.explored) & walkable
-        if unexplored.is_empty():
-            self.state = PlayingState.TARGETTING
-            self.targetting()
-            return
-
-        # Score each of the 8 directions by how many unseen tiles lie along that ray.
-        best_dir = None
-        best_score = -1
-        for direction in DIRECTIONS:
-            score = 0
-            for step in range(1, 9):
-                tile = origin + direction * step
-                if not game_map.is_in_bounds(tile):
-                    break
-                if unexplored.is_set(tile):
-                    score += 1
-            if score > best_score:
-                best_score = score
-                best_dir = direction
-
-        goals = cambc.Bitboard()
-        if best_dir is not None and best_score > 0:
-            for step in range(1, 9):
-                tile = origin + best_dir * step
-                if not game_map.is_in_bounds(tile):
-                    break
-                if unexplored.is_set(tile):
-                    goals.set(tile, True)
-        if goals.is_empty():
-            goals = unexplored
-
-        # Champions with a dash (Issac, Vendetta, Ren, Vesper, …) cover ground faster.
-        dash_towards_closest(goals)
-        move_towards_closest(goals)
-        self.mark_explored()
-        self.try_opportunistic_camp()
+        self.state = PlayingState.TARGETTING
 
     def targetting(self):
-        """TARGETTING: path to a free camp; attack once in range → ATTACKING."""
-        self.mark_explored()
+        """TARGETTING (default): path to the nearest camp; attack once in range → ATTACKING.
+
+        Camp spawn tiles come from the static map, so this works from turn 0 with no
+        exploration; vision is only used to skip camps we can see are respawning.
+        """
         if self.try_opportunistic_camp():
             return
 
@@ -587,7 +525,6 @@ class Bot:
 
     def attack(self):
         """ATTACKING: keep hitting our camp; capture rewards when the group dies."""
-        self.mark_explored()
         living = [c for c in cambc.vision.camps() if c.health() > 0]
         # Prefer our claimed group if those monsters are still up.
         if self.claimed_group is not None:
@@ -611,12 +548,11 @@ class Bot:
 
     def capture(self):
         """CAPTURING: stand on a defeated camp's spawn tile until the reward pays out."""
-        self.mark_explored()
         found = nearest_reward_goals(self)
         if found is None:
-            # Reward already taken (or out of vision) — resume roaming.
+            # Reward already taken (or out of vision) — go after the next camp.
             release_claim(self)
-            self.state = PlayingState.SEARCHING
+            self.state = PlayingState.TARGETTING
             return
 
         group, tiles = found
@@ -645,8 +581,6 @@ class Bot:
         if self.state not in (PlayingState.RECALLING, PlayingState.FLEEING) \
                 and not me.can_move() and not me.can_attack() and not me.can_cast():
             return
-
-        self.mark_explored()
 
         # Low HP: recall if safe, otherwise flee toward spawn.
         if (self.state not in (PlayingState.RECALLING, PlayingState.FLEEING)
@@ -684,9 +618,7 @@ class Bot:
                 self.deposit()
             case PlayingState.ATTACKING:
                 self.attack()
-            case PlayingState.TARGETTING:
-                self.targetting()
             case PlayingState.CAPTURING:
                 self.capture()
             case _:
-                self.search()
+                self.targetting()
