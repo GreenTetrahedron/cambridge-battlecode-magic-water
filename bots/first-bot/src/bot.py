@@ -28,6 +28,9 @@ DIRECTIONS = (
 _CLAIM_BYTES = 8
 _MAX_CLAIMANTS = 2
 
+# Head to an altar once we carry at least this many gems (10 gems = 1 tribute tick).
+_DEPOSIT_THRESHOLD = 10
+
 
 def distance(a, b):
     # Chebyshev distance: max(|dx|, |dy|). Matches attack/move range in this game.
@@ -326,11 +329,30 @@ def nearest_reward_goals(bot):
 def altar_in_deposit_range():
     """Altar tile we can start tributing at this turn, or None."""
     me = cambc.me().position()
-    reach = cambc.constants.SUBMIT_GEMS_RANGE
-    for altar in game_map.altars().positions():
-        if distance(me, altar) <= reach:
+    for altar in game_map.altars().positions(): # going through all alters wastes a lot of computation power so change that
+        if distance(me, altar) <= cambc.constants.SUBMIT_GEMS_RANGE:
             return altar
     return None
+
+
+_altar_approach_cache = None
+
+
+def altar_approach_tiles():
+    """Walkable tiles from which we can tribute (altars themselves are impassable).
+
+    Pathing straight at `game_map.altars()` fails: move_towards_closest strips
+    blocked tiles (altars included) from the goal set, leaving nothing to walk to.
+    """
+    global _altar_approach_cache
+    if _altar_approach_cache is None:
+        tiles = cambc.Bitboard()
+        for altar in game_map.altars().positions():
+            tiles |= tiles_around(altar, cambc.constants.SUBMIT_GEMS_RANGE)
+        tiles &= ~(game_map.walls() | game_map.holes() | game_map.altars()
+                   | game_map.spawn_region(Team.ENEMY))
+        _altar_approach_cache = tiles
+    return _altar_approach_cache.copy()
 
 
 def threat_in_attack_range():
@@ -467,14 +489,19 @@ class Bot:
     def deposit(self):
         """DEPOSITING: tribute gems when in range; only then fight altar contestants."""
         me = cambc.me()
-        altar = altar_in_deposit_range()
 
         # Still carrying gems: start/keep tributing before any combat.
         if me.gem_count() > 0:
+            altar = altar_in_deposit_range()
             if altar is None:
-                # Walked out of range — resume whatever we were doing.
-                self.state = PlayingState.SEARCHING
-                return
+                # Not next to an altar yet — walk (and dash) toward the nearest one.
+                goals = altar_approach_tiles()
+                dash_towards_closest(goals)
+                move_towards_closest(goals)
+                altar = altar_in_deposit_range()
+                if altar is None:
+                    return
+                # Arrived this turn: fall through and start tributing immediately.
             # Enemy altar locks block tribute; clear them if we can hit them.
             if cambc.vision.has_altar_lock(altar):
                 lock = cambc.vision.altar_lock_at(altar)
@@ -631,10 +658,15 @@ class Bot:
             else:
                 self.state = PlayingState.FLEEING
 
-        # Near an altar with gems: deposit before anything else (including altar fights).
-        if (self.state not in (PlayingState.RECALLING, PlayingState.FLEEING, PlayingState.DEPOSITING)
-                and me.gem_count() > 0 and altar_in_deposit_range() is not None):
-            self.state = PlayingState.DEPOSITING
+        # Deposit gems: always when already beside an altar, and go looking for one
+        # once we have a worthwhile haul and are not busy fighting/capturing.
+        if self.state not in (PlayingState.RECALLING, PlayingState.FLEEING, PlayingState.DEPOSITING):
+            gems = me.gem_count()
+            near_altar = gems > 0 and altar_in_deposit_range() is not None
+            worth_trip = gems >= _DEPOSIT_THRESHOLD and self.state in _FREE_STATES
+            if near_altar or worth_trip:
+                release_claim(self)
+                self.state = PlayingState.DEPOSITING
 
         if at_ally_spawn() and self.state not in (PlayingState.RECALLING, PlayingState.FLEEING):
             self.buy_items()
