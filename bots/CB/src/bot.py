@@ -338,6 +338,7 @@ class Bot:
     def __init__(self):
         self.kind = None
         self.priority_set = False
+        self.respawn_memo = {}
 
     # --- shared memory: last enemy sighting -------------------------------
     @staticmethod
@@ -558,11 +559,22 @@ class Bot:
 
         goals = cambc.Bitboard()
         visible = vision.visible_tiles()
-        for group in game_map.camp_groups():
-            if (not (group.spawn_tiles() & visible).is_empty()
-                    and isinstance(group.state(), game_map.CampGroupRespawning)):
-                continue
-            goals |= group.spawn_tiles()
+        now = cambc.round_number()
+        for i, group in enumerate(game_map.camp_groups()):
+            tiles = group.spawn_tiles()
+
+            if not (tiles & visible).is_empty():
+                state = group.state()
+                # If camp is respawning, record or update it in the store
+                if isinstance(state, game_map.CampGroupRespawning):
+                    self.respawn_memo[i] = now + state.timer
+                # If camp is not respawning, ensure to update the store
+                else:
+                    self.respawn_memo.pop(i, None)
+
+            # If the camp is not respawning or has not been seen yet
+            if self.respawn_memo.get(i, 0) <= now:
+                goals |= tiles
 
         if move_towards_closest(goals):
             camps = [c for c in vision.camps() if c.health() > 0]
