@@ -6,6 +6,17 @@ import cambc
 from cambc import game_map
 
 Team, Item = cambc.Team, cambc.ItemType
+Error = cambc.Error
+
+
+def run_safely(action, *args):
+    """Run an engine action; a rejected action returns False instead of ending the turn."""
+    try:
+        result = action(*args)
+        return True if result is None else bool(result)
+    except (Error, ValueError, TypeError) as error:
+        print(f"action {getattr(action, '__name__', action)} failed: {error}", flush=True)
+        return False
 
 
 def distance(a, b):
@@ -21,8 +32,8 @@ def tiles_around(position, radius):
 def blocked_tiles():
     # Combine terrain and visible occupants using native bitboard operations.
     blocked = (game_map.walls() | game_map.holes() | game_map.altars()
-               | game_map.spawn_region(Team.ENEMY) | cambc.vision.champion_tiles()
-               | cambc.vision.camp_tiles() | cambc.vision.teleport_tiles())
+        | game_map.spawn_region(Team.ENEMY) | cambc.vision.champion_tiles()
+        | cambc.vision.camp_tiles() | cambc.vision.teleport_tiles())
     blocked.set(cambc.me().position(), False)
     return blocked
 
@@ -53,6 +64,19 @@ def move_towards_closest(goals):
     return step != origin and me.move_absolute(step)
 
 
+def path_find_to_closest(bot, goals):
+    me = cambc.me()
+    origin = me.position()
+
+    range = me.base_stats().base_move_speed
+
+    if bot.can_dash:
+        range = bot.dash_range
+
+    blocked = blocked_tiles()
+    reachable = blocked.reachable_tiles(origin, range)
+
+
 def attack_first_in_range(targets):
     # Compute the attack mask once, rather than once per visible target.
     me = cambc.me()
@@ -71,12 +95,58 @@ def attack_first_in_range(targets):
     return False
 
 
+"""
+FSM:
+ - FARMING - default state
+    - Look for and move towards nearest or most high value camp
+      Need an algorithm to rank camps based on distance heatlh:gold and health:gems - HILLCLIMB
+   DEPOSITING - depositing gems
+      If there are no camps around, go straight to altar and deposit
+      If there are enemy champions near altar but current champion is closer, focus on depositing fully, even kamikazing - HILLCLIMB
+   ATTACKING
+    - When enemy champions are worth attacking
+      Need an algorithm to determine what moves each champion should make while attacking - HILLCLIMB
+      Need an algorithm to determine when attacking is better than running away - HILLCLIMB
+   SHOPPING
+    - When have enough gold to purchase shards or an emblem
+      Shopping strategy should change for each champion - algorithm - HILLCLIMB
+   RETREATING
+    - Try to recall when enough distance away to not be attacked for 5 turns
+      Use bushes to hide in or just run far away towards spawn when no bushes nearby
+
+Transitions:
+ - When have gems, determine if its a good idea to switch to depositing
+    - Need algorithm to determine when to deposit over farming nearby camps - HILLCLIMB
+ - When have enough gold see if its a good idea to shop - HILLCLIMB
+   When really low or about to die, retreat or kamikaze - HILLCLIMB
+    Otherwise, default to FARMING
+"""
+
+
 class Bot:
     def __init__(self):
         # Per-champion state survives between turns. Pick one stat and keep buying it.
         self.chosen_stat = None
         self.camp_layout = None
         self.respawn_at = {}
+
+        self.can_dash = False
+        self.dash = None
+
+        me = cambc.me()
+        abilities = me.abilities()
+
+        for ability in abilities:
+            if ability.is_dash():
+                self.can_dash = True
+                self.dash = ability
+                break
+
+    def dash_to(self):
+        if not self.can_dash:
+            return False
+
+        run_safely(self.dash, )
 
     def buy_items(self):
         # Spend only on power shards of the randomly chosen stat.
