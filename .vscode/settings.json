@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "/Users/tajnimabdul/Downloads/cambridge-battlecode-magic-water/cmake"
+    "cmake.sourceDirectory": "/Users/tajnimabdul/Downloads/cambridge-battlecode-magic-water/cmake",
+    "cmake.ignoreCMakeListsMissing": true
 }
