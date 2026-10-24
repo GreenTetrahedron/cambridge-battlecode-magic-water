@@ -83,15 +83,15 @@ class AbilityDamage: max_cooldown: int; valid_targets: Any; exclusive_with_movem
 ### AbilityDash
 
 ```python
-class AbilityDash: max_cooldown: int; valid_targets: Any; exclusive_with_movement: bool; range: float
+class AbilityDash: max_cooldown: int; valid_targets: Any; exclusive_with_movement: bool; range: Maximum dash travel distance in tiles. Diagonal steps count as one;; radius: Chebyshev radius in tiles around the landing tile for damage and stun;; modifier: Landing damage multiplier: base damage; duration: Stun duration applied on landing, in turns; 0 disables stun.; range: float; radius: float; modifier: float; duration: int
 ```
 
-
+Dash metadata. Landing effects apply to enemies and camps only after a successful dash. range: Maximum dash travel distance in tiles. Diagonal steps count as one; the destination must be a different tile reachable by a legal dash path. radius: Chebyshev radius in tiles around the landing tile for damage and stun; 1 includes all eight neighbouring tiles. modifier: Landing damage multiplier: base damage = caster Focus * modifier, before damage bonuses and mitigation. 0 disables landing damage. duration: Stun duration applied on landing, in turns; 0 disables stun. This is not the dash travel time.
 
 Public SDK type declaration.
 
 ```python
-class AbilityDash: max_cooldown: int; valid_targets: Any; exclusive_with_movement: bool; range: float
+class AbilityDash: max_cooldown: int; valid_targets: Any; exclusive_with_movement: bool; range: Maximum dash travel distance in tiles. Diagonal steps count as one;; radius: Chebyshev radius in tiles around the landing tile for damage and stun;; modifier: Landing damage multiplier: base damage; duration: Stun duration applied on landing, in turns; 0 disables stun.; range: float; radius: float; modifier: float; duration: int
 ```
 
 ### AbilityHeal
@@ -335,7 +335,7 @@ class CampStats: vision_radius: float; base_move_speed: int; base_attack_range: 
 ### CampType
 
 ```python
-class CampType(IntEnum): WOLF = 0; ELK = 1; GEM_CLUSTER = 2; GOLD_CLUSTER = 3; MONOLITH = 4
+class CampType(IntEnum): WOLF = 0; ELK = 1; GEM_CLUSTER = 2; GOLD_CLUSTER = 3; MONOLITH = 4; GOLEM = 5
 ```
 
 Neutral camp type.
@@ -343,7 +343,7 @@ Neutral camp type.
 Public SDK type declaration.
 
 ```python
-class CampType(IntEnum): WOLF = 0; ELK = 1; GEM_CLUSTER = 2; GOLD_CLUSTER = 3; MONOLITH = 4
+class CampType(IntEnum): WOLF = 0; ELK = 1; GEM_CLUSTER = 2; GOLD_CLUSTER = 3; MONOLITH = 4; GOLEM = 5
 ```
 
 ### Champion
@@ -363,7 +363,7 @@ class Champion(Unit): ...
 ### ChampionDraft
 
 ```python
-class ChampionDraft(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI_AND_ISSAC = 3; STELLAR = 4; PRISM = 5; MARCELLA = 6; WILLOW = 7; REN = 8; VARG = 9; TAVI = 10
+class ChampionDraft(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI_AND_ISSAC = 3; STELLAR = 4; PRISM = 5; MARCELLA = 6; WILLOW = 7; REN = 8; VARG = 9; TAVI = 10; HEART_OF_RUIN = 11
 ```
 
 Draft pick.
@@ -371,7 +371,7 @@ Draft pick.
 Public SDK type declaration.
 
 ```python
-class ChampionDraft(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI_AND_ISSAC = 3; STELLAR = 4; PRISM = 5; MARCELLA = 6; WILLOW = 7; REN = 8; VARG = 9; TAVI = 10
+class ChampionDraft(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI_AND_ISSAC = 3; STELLAR = 4; PRISM = 5; MARCELLA = 6; WILLOW = 7; REN = 8; VARG = 9; TAVI = 10; HEART_OF_RUIN = 11
 ```
 
 ### champions
@@ -380,7 +380,9 @@ class ChampionDraft(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI_AND
 def champions(team: Optional[Team] = None) -> list[Champion]
 ```
 
-Visible champions of a team, or of both teams (allies first). Args: team: Team to include, or None for both teams.
+Return champion handles for a team, including champions outside vision. With no team specified, return both teams (allies first). Use vision.champions(team) to get only visible champions. Args: team: Team to include, or None for both teams.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Use this value in your bot's draft or turn logic.
 
@@ -422,7 +424,7 @@ class ChampionStats: vision_radius: float; base_move_speed: int; base_attack_ran
 ### ChampionType
 
 ```python
-class ChampionType(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI = 3; ISSAC = 4; STELLAR = 5; PRISM = 6; MARCELLA = 7; WILLOW = 8; REN = 9; VARG = 10; TAVI = 11
+class ChampionType(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI = 3; ISSAC = 4; STELLAR = 5; PRISM = 6; MARCELLA = 7; WILLOW = 8; REN = 9; VARG = 10; TAVI = 11; HEART_OF_RUIN = 12
 ```
 
 Playable champion type.
@@ -430,7 +432,7 @@ Playable champion type.
 Public SDK type declaration.
 
 ```python
-class ChampionType(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI = 3; ISSAC = 4; STELLAR = 5; PRISM = 6; MARCELLA = 7; WILLOW = 8; REN = 9; VARG = 10; TAVI = 11
+class ChampionType(IntEnum): RYTH = 0; VESPER_VALE = 1; VENDETTA = 2; CASSI = 3; ISSAC = 4; STELLAR = 5; PRISM = 6; MARCELLA = 7; WILLOW = 8; REN = 9; VARG = 10; TAVI = 11; HEART_OF_RUIN = 12
 ```
 
 ### Consumable
@@ -552,7 +554,7 @@ class Error(Exception): code: int; message: str
 ### ErrorCode
 
 ```python
-class ErrorCode(IntEnum): SUCCESS = 0; INVALID_HANDLE = 1; OUT_OF_MEMORY = 2; FILE_NOT_FOUND = 3; NULL_POINTER = 4; INVALID_ARGUMENT = 5; MAP_PARSE_ERROR = 6; INVALID_MAP_FILE = 7; INVALID_MAP_VERSION = 8; REPLAY_PARSE_ERROR = 9; INVALID_REPLAY_FILE = 10; INVALID_REPLAY_VERSION = 11; INVALID_DRAFT = 12; DRAFT_NOT_DRAFTING = 13; DRAFT_DUPLICATE_CHAMPION = 14; DRAFT_INVALID_ROUND = 15; DRAFT_UNAVAILABLE = 16; ALREADY_INITIALIZED = 17; INVALID_ACTION = 18; INVALID_ACTION_MEMORY_BAD_RANGE = 19; INVALID_ACTION_MEMORY_DRAFT_FROZEN = 20; INVALID_ACTION_MOVE_CANT_MOVE = 21; INVALID_ACTION_MOVE_BAD_DESTINATION = 22; INVALID_ACTION_SPELL_CAST_INVALID_SOURCE = 23; INVALID_ACTION_SPELL_CAST_INVALID_SLOT = 24; INVALID_ACTION_SPELL_CAST_NO_ABILITY = 25; INVALID_ACTION_SPELL_CAST_CANT_CAST = 26; INVALID_ACTION_SPELL_CAST_ALREADY_CAST = 27; INVALID_ACTION_SPELL_CAST_ON_COOLDOWN = 28; INVALID_ACTION_SPELL_CAST_NO_CHARGES = 29; INVALID_ACTION_SPELL_CAST_BAD_TARGET = 30; INVALID_ACTION_SPELL_CAST_OUT_OF_RANGE = 31; INVALID_ACTION_SPELL_CAST_BAD_DESTINATION = 32; INVALID_ACTION_CANT_ACT = 33; INVALID_ACTION_IS_RECALLING = 34; INVALID_ACTION_IS_SUBMITTING_GEMS = 35; INVALID_ACTION_MOVE_ALREADY_MOVED = 36; INVALID_ACTION_MOVE_OUT_OF_RANGE = 37; INVALID_ACTION_MOVE_UNREACHABLE = 38; INVALID_ACTION_ATTACK_INVALID_SOURCE = 39; INVALID_ACTION_ATTACK_CANT_ATTACK = 40; INVALID_ACTION_ATTACK_ALREADY_ATTACKED = 41; INVALID_ACTION_ATTACK_BAD_TARGET = 42; INVALID_ACTION_ATTACK_OUT_OF_RANGE = 43; INVALID_ACTION_RECALL_CANT_CHANNEL = 44; INVALID_ACTION_SUBMIT_GEMS_CANT_CHANNEL = 45; INVALID_ACTION_SUBMIT_GEMS_NO_GEMS = 46; INVALID_ACTION_SUBMIT_GEMS_BAD_ALTAR = 47; INVALID_ACTION_SUBMIT_GEMS_OUT_OF_RANGE = 48; INVALID_ACTION_BUY_ITEM_NOT_ON_SPAWN = 49; INVALID_ACTION_BUY_ITEM_INVALID_ITEM = 50; INVALID_ACTION_BUY_ITEM_INVALID_COUNT = 51; INVALID_ACTION_BUY_ITEM_NOT_ENOUGH_GOLD = 52; INVALID_ACTION_BUY_ITEM_INVENTORY_FULL = 53; INVALID_ACTION_BUY_ITEM_STATS_OVERFLOW = 54; INVALID_ACTION_BUY_CONSUMABLE_NOT_ON_SPAWN = 55; INVALID_ACTION_BUY_CONSUMABLE_INVALID_TYPE = 56; INVALID_ACTION_BUY_CONSUMABLE_INVALID_COUNT = 57; INVALID_ACTION_BUY_CONSUMABLE_INVENTORY_FULL = 58; INVALID_ACTION_BUY_CONSUMABLE_NOT_ENOUGH_GOLD = 59; INVALID_ACTION_USE_CONSUMABLE_INVALID_TYPE = 60; INVALID_ACTION_USE_CONSUMABLE_NOT_OWNED = 61; INVALID_ACTION_PLACE_WARD_NO_CHARGES = 62; INVALID_ACTION_PLACE_WARD_CANT_PLACE = 63; INVALID_ACTION_PLACE_WARD_BAD_DESTINATION = 64; INVALID_ACTION_PLACE_WARD_OUT_OF_RANGE = 65; MAP_SET_TEAM_ASPAWN_AREA_BAD_POSITION = 66; MAP_ADD_BUSH_BAD_POSITION = 67; MAP_REMOVE_BUSH_BAD_POSITION = 68; MAP_ADD_WALL_BAD_POSITION = 69; MAP_REMOVE_WALL_BAD_POSITION = 70; MAP_ADD_HOLE_BAD_POSITION = 71; MAP_REMOVE_HOLE_BAD_POSITION = 72; MAP_ADD_ALTAR_BAD_POSITION = 73; MAP_REMOVE_ALTAR_BAD_POSITION = 74; MAP_GET_BUSH_BAD_POSITION = 75; MAP_GET_WALL_BAD_POSITION = 76; MAP_GET_HOLE_BAD_POSITION = 77; MAP_GET_ALTAR_BAD_POSITION = 78; MAP_GET_CAMP_HANDLE_AT_BAD_POSITION = 79; MAP_ADD_CAMP_BAD_POSITION = 80; MAP_SET_CAMP_BAD_POSITION = 81; INVALID_ACTION_CHAMPION_TELEPORT_BAD_DESTINATION = 82; INVALID_ACTION_RESPAWN_GROUP_BLOCKED_SPAWN = 83; INVALID_ACTION_CAMP_TELEPORT_BAD_DESTINATION = 84; TIMELINE_BAD_SEEK_POSITION = 85; TIMELINE_BAD_SEEK_SUBSTEP = 86; API_NO_MAP = 87; MANAGED_RESOURCES_BAD_POSITION = 88; MANAGED_RESOURCES_BAD_RADIUS = 89; MANAGED_RESOURCES_ALIASING = 90; MANAGED_RESOURCES_METADATA_MISMATCH = 91; MANAGED_RESOURCES_OPAQUE_ORIGIN = 92; API_INVALID_TEAM = 93; API_INVALID_PERSPECTIVE = 94; API_NOT_INITIALIZED = 95; API_BAD_POSITION = 96; API_NOT_IN_VISION = 97; API_NOT_FOUND = 98; API_INVALID_CAMP_GROUP = 99; API_INVALID_CAMP_INFO = 100; API_INVALID_CAMP = 101; API_INVALID_CHAMPION = 102; API_INVALID_WARD = 103; API_INVALID_ABILITY = 104; API_NOT_TEAMMATE = 105; API_CAMP_GROUP_NOT_WAITING_TO_RESPAWN = 106; API_CHAMPION_ALIVE = 107; API_INVALID_CHAMPION_TYPE = 108; API_INVALID_CAMP_TYPE = 109; API_VALUE_OUT_OF_RANGE = 110; API_BUFFER_TOO_SMALL = 111; API_NOT_OWNER = 112; INVALID_ACTION_RECALL_ALREADY_USED = 113; INVALID_ACTION_SUBMIT_GEMS_ALREADY_USED = 114; INVALID_ACTION_CANCEL_CHANNEL_NOT_CHANNELING = 115; INVALID_ACTION_CANCEL_CHANNEL_ALREADY_USED = 116; INVALID_ACTION_PLACE_WARD_ALLY_WARD_PRESENT = 117; INVALID_ACTION_ALTAR_LOCK_BAD_ALTAR = 118; INVALID_ACTION_ALTAR_LOCK_OUT_OF_RANGE = 119; INVALID_ACTION_ALTAR_LOCK_ALREADY_LOCKED = 120; INVALID_ACTION_IS_TELEPORTING = 123; INVALID_ACTION_CANCEL_CHANNEL_NOT_CANCELLABLE = 124; INVALID_ACTION_SUBMIT_GEMS_ALTAR_LOCKED = 125; INVALID_ACTION_SPELL_CAST_ALREADY_MOVED = 126; INVALID_ACTION_MOVE_EXCLUSIVE_SPELL_CAST = 127; INVALID_ACTION_SELL_NOT_TAVI = 128; INVALID_ACTION_SELL_INVALID_ITEM = 129; INVALID_ACTION_SELL_NOT_OWNED = 130; INVALID_ACTION_SELL_ALREADY_SOLD = 131; INVALID_ACTION_SELL_GOLD_OVERFLOW = 132; INVALID_ACTION_SELL_NOT_ON_SPAWN = 133
+class ErrorCode(IntEnum): SUCCESS = 0; INVALID_HANDLE = 1; OUT_OF_MEMORY = 2; FILE_NOT_FOUND = 3; NULL_POINTER = 4; INVALID_ARGUMENT = 5; MAP_PARSE_ERROR = 6; INVALID_MAP_FILE = 7; INVALID_MAP_VERSION = 8; REPLAY_PARSE_ERROR = 9; INVALID_REPLAY_FILE = 10; INVALID_REPLAY_VERSION = 11; INVALID_DRAFT = 12; DRAFT_NOT_DRAFTING = 13; DRAFT_DUPLICATE_CHAMPION = 14; DRAFT_INVALID_ROUND = 15; DRAFT_UNAVAILABLE = 16; ALREADY_INITIALIZED = 17; INVALID_ACTION = 18; INVALID_ACTION_MEMORY_BAD_RANGE = 19; INVALID_ACTION_MEMORY_DRAFT_FROZEN = 20; INVALID_ACTION_MOVE_CANT_MOVE = 21; INVALID_ACTION_MOVE_BAD_DESTINATION = 22; INVALID_ACTION_SPELL_CAST_INVALID_SOURCE = 23; INVALID_ACTION_SPELL_CAST_INVALID_SLOT = 24; INVALID_ACTION_SPELL_CAST_NO_ABILITY = 25; INVALID_ACTION_SPELL_CAST_CANT_CAST = 26; INVALID_ACTION_SPELL_CAST_ALREADY_CAST = 27; INVALID_ACTION_SPELL_CAST_ON_COOLDOWN = 28; INVALID_ACTION_SPELL_CAST_NO_CHARGES = 29; INVALID_ACTION_SPELL_CAST_BAD_TARGET = 30; INVALID_ACTION_SPELL_CAST_OUT_OF_RANGE = 31; INVALID_ACTION_SPELL_CAST_BAD_DESTINATION = 32; INVALID_ACTION_CANT_ACT = 33; INVALID_ACTION_IS_RECALLING = 34; INVALID_ACTION_IS_SUBMITTING_GEMS = 35; INVALID_ACTION_MOVE_ALREADY_MOVED = 36; INVALID_ACTION_MOVE_OUT_OF_RANGE = 37; INVALID_ACTION_MOVE_UNREACHABLE = 38; INVALID_ACTION_ATTACK_INVALID_SOURCE = 39; INVALID_ACTION_ATTACK_CANT_ATTACK = 40; INVALID_ACTION_ATTACK_ALREADY_ATTACKED = 41; INVALID_ACTION_ATTACK_BAD_TARGET = 42; INVALID_ACTION_ATTACK_OUT_OF_RANGE = 43; INVALID_ACTION_RECALL_CANT_CHANNEL = 44; INVALID_ACTION_SUBMIT_GEMS_CANT_CHANNEL = 45; INVALID_ACTION_SUBMIT_GEMS_NO_GEMS = 46; INVALID_ACTION_SUBMIT_GEMS_BAD_ALTAR = 47; INVALID_ACTION_SUBMIT_GEMS_OUT_OF_RANGE = 48; INVALID_ACTION_BUY_ITEM_NOT_ON_SPAWN = 49; INVALID_ACTION_BUY_ITEM_INVALID_ITEM = 50; INVALID_ACTION_BUY_ITEM_INVALID_COUNT = 51; INVALID_ACTION_BUY_ITEM_NOT_ENOUGH_GOLD = 52; INVALID_ACTION_BUY_ITEM_INVENTORY_FULL = 53; INVALID_ACTION_BUY_ITEM_STATS_OVERFLOW = 54; INVALID_ACTION_BUY_CONSUMABLE_NOT_ON_SPAWN = 55; INVALID_ACTION_BUY_CONSUMABLE_INVALID_TYPE = 56; INVALID_ACTION_BUY_CONSUMABLE_INVALID_COUNT = 57; INVALID_ACTION_BUY_CONSUMABLE_INVENTORY_FULL = 58; INVALID_ACTION_BUY_CONSUMABLE_NOT_ENOUGH_GOLD = 59; INVALID_ACTION_USE_CONSUMABLE_INVALID_TYPE = 60; INVALID_ACTION_USE_CONSUMABLE_NOT_OWNED = 61; INVALID_ACTION_PLACE_WARD_NO_CHARGES = 62; INVALID_ACTION_PLACE_WARD_CANT_PLACE = 63; INVALID_ACTION_PLACE_WARD_BAD_DESTINATION = 64; INVALID_ACTION_PLACE_WARD_OUT_OF_RANGE = 65; MAP_SET_TEAM_ASPAWN_AREA_BAD_POSITION = 66; MAP_ADD_BUSH_BAD_POSITION = 67; MAP_REMOVE_BUSH_BAD_POSITION = 68; MAP_ADD_WALL_BAD_POSITION = 69; MAP_REMOVE_WALL_BAD_POSITION = 70; MAP_ADD_HOLE_BAD_POSITION = 71; MAP_REMOVE_HOLE_BAD_POSITION = 72; MAP_ADD_ALTAR_BAD_POSITION = 73; MAP_REMOVE_ALTAR_BAD_POSITION = 74; MAP_GET_BUSH_BAD_POSITION = 75; MAP_GET_WALL_BAD_POSITION = 76; MAP_GET_HOLE_BAD_POSITION = 77; MAP_GET_ALTAR_BAD_POSITION = 78; MAP_GET_CAMP_HANDLE_AT_BAD_POSITION = 79; MAP_ADD_CAMP_BAD_POSITION = 80; MAP_SET_CAMP_BAD_POSITION = 81; INVALID_ACTION_CHAMPION_TELEPORT_BAD_DESTINATION = 82; INVALID_ACTION_RESPAWN_GROUP_BLOCKED_SPAWN = 83; INVALID_ACTION_CAMP_TELEPORT_BAD_DESTINATION = 84; TIMELINE_BAD_SEEK_POSITION = 85; TIMELINE_BAD_SEEK_SUBSTEP = 86; API_NO_MAP = 87; MANAGED_RESOURCES_BAD_POSITION = 88; MANAGED_RESOURCES_BAD_RADIUS = 89; MANAGED_RESOURCES_ALIASING = 90; MANAGED_RESOURCES_METADATA_MISMATCH = 91; MANAGED_RESOURCES_OPAQUE_ORIGIN = 92; API_INVALID_TEAM = 93; API_INVALID_PERSPECTIVE = 94; API_NOT_INITIALIZED = 95; API_BAD_POSITION = 96; API_NOT_IN_VISION = 97; API_NOT_FOUND = 98; API_INVALID_CAMP_GROUP = 99; API_INVALID_CAMP_INFO = 100; API_INVALID_CAMP = 101; API_INVALID_CHAMPION = 102; API_INVALID_WARD = 103; API_INVALID_ABILITY = 104; API_NOT_TEAMMATE = 105; API_CAMP_GROUP_NOT_WAITING_TO_RESPAWN = 106; API_CHAMPION_ALIVE = 107; API_INVALID_CHAMPION_TYPE = 108; API_INVALID_CAMP_TYPE = 109; API_VALUE_OUT_OF_RANGE = 110; API_BUFFER_TOO_SMALL = 111; API_NOT_OWNER = 112; INVALID_ACTION_RECALL_ALREADY_USED = 113; INVALID_ACTION_SUBMIT_GEMS_ALREADY_USED = 114; INVALID_ACTION_CANCEL_CHANNEL_NOT_CHANNELING = 115; INVALID_ACTION_CANCEL_CHANNEL_ALREADY_USED = 116; INVALID_ACTION_PLACE_WARD_ALLY_WARD_PRESENT = 117; INVALID_ACTION_ALTAR_LOCK_BAD_ALTAR = 118; INVALID_ACTION_ALTAR_LOCK_OUT_OF_RANGE = 119; INVALID_ACTION_ALTAR_LOCK_ALREADY_LOCKED = 120; INVALID_ACTION_IS_TELEPORTING = 123; INVALID_ACTION_CANCEL_CHANNEL_NOT_CANCELLABLE = 124; INVALID_ACTION_SUBMIT_GEMS_ALTAR_LOCKED = 125; INVALID_ACTION_SPELL_CAST_ALREADY_MOVED = 126; INVALID_ACTION_MOVE_EXCLUSIVE_SPELL_CAST = 127; INVALID_ACTION_SELL_NOT_TAVI = 128; INVALID_ACTION_SELL_INVALID_ITEM = 129; INVALID_ACTION_SELL_NOT_OWNED = 130; INVALID_ACTION_SELL_ALREADY_SOLD = 131; INVALID_ACTION_SELL_GOLD_OVERFLOW = 132; INVALID_ACTION_SELL_NOT_ON_SPAWN = 133; DRAFT_ALREADY_PICKED = 134; DRAFT_NO_CHAMPION_SELECTED = 135
 ```
 
 Engine error codes carried by Error.code.
@@ -560,7 +562,7 @@ Engine error codes carried by Error.code.
 Public SDK type declaration.
 
 ```python
-class ErrorCode(IntEnum): SUCCESS = 0; INVALID_HANDLE = 1; OUT_OF_MEMORY = 2; FILE_NOT_FOUND = 3; NULL_POINTER = 4; INVALID_ARGUMENT = 5; MAP_PARSE_ERROR = 6; INVALID_MAP_FILE = 7; INVALID_MAP_VERSION = 8; REPLAY_PARSE_ERROR = 9; INVALID_REPLAY_FILE = 10; INVALID_REPLAY_VERSION = 11; INVALID_DRAFT = 12; DRAFT_NOT_DRAFTING = 13; DRAFT_DUPLICATE_CHAMPION = 14; DRAFT_INVALID_ROUND = 15; DRAFT_UNAVAILABLE = 16; ALREADY_INITIALIZED = 17; INVALID_ACTION = 18; INVALID_ACTION_MEMORY_BAD_RANGE = 19; INVALID_ACTION_MEMORY_DRAFT_FROZEN = 20; INVALID_ACTION_MOVE_CANT_MOVE = 21; INVALID_ACTION_MOVE_BAD_DESTINATION = 22; INVALID_ACTION_SPELL_CAST_INVALID_SOURCE = 23; INVALID_ACTION_SPELL_CAST_INVALID_SLOT = 24; INVALID_ACTION_SPELL_CAST_NO_ABILITY = 25; INVALID_ACTION_SPELL_CAST_CANT_CAST = 26; INVALID_ACTION_SPELL_CAST_ALREADY_CAST = 27; INVALID_ACTION_SPELL_CAST_ON_COOLDOWN = 28; INVALID_ACTION_SPELL_CAST_NO_CHARGES = 29; INVALID_ACTION_SPELL_CAST_BAD_TARGET = 30; INVALID_ACTION_SPELL_CAST_OUT_OF_RANGE = 31; INVALID_ACTION_SPELL_CAST_BAD_DESTINATION = 32; INVALID_ACTION_CANT_ACT = 33; INVALID_ACTION_IS_RECALLING = 34; INVALID_ACTION_IS_SUBMITTING_GEMS = 35; INVALID_ACTION_MOVE_ALREADY_MOVED = 36; INVALID_ACTION_MOVE_OUT_OF_RANGE = 37; INVALID_ACTION_MOVE_UNREACHABLE = 38; INVALID_ACTION_ATTACK_INVALID_SOURCE = 39; INVALID_ACTION_ATTACK_CANT_ATTACK = 40; INVALID_ACTION_ATTACK_ALREADY_ATTACKED = 41; INVALID_ACTION_ATTACK_BAD_TARGET = 42; INVALID_ACTION_ATTACK_OUT_OF_RANGE = 43; INVALID_ACTION_RECALL_CANT_CHANNEL = 44; INVALID_ACTION_SUBMIT_GEMS_CANT_CHANNEL = 45; INVALID_ACTION_SUBMIT_GEMS_NO_GEMS = 46; INVALID_ACTION_SUBMIT_GEMS_BAD_ALTAR = 47; INVALID_ACTION_SUBMIT_GEMS_OUT_OF_RANGE = 48; INVALID_ACTION_BUY_ITEM_NOT_ON_SPAWN = 49; INVALID_ACTION_BUY_ITEM_INVALID_ITEM = 50; INVALID_ACTION_BUY_ITEM_INVALID_COUNT = 51; INVALID_ACTION_BUY_ITEM_NOT_ENOUGH_GOLD = 52; INVALID_ACTION_BUY_ITEM_INVENTORY_FULL = 53; INVALID_ACTION_BUY_ITEM_STATS_OVERFLOW = 54; INVALID_ACTION_BUY_CONSUMABLE_NOT_ON_SPAWN = 55; INVALID_ACTION_BUY_CONSUMABLE_INVALID_TYPE = 56; INVALID_ACTION_BUY_CONSUMABLE_INVALID_COUNT = 57; INVALID_ACTION_BUY_CONSUMABLE_INVENTORY_FULL = 58; INVALID_ACTION_BUY_CONSUMABLE_NOT_ENOUGH_GOLD = 59; INVALID_ACTION_USE_CONSUMABLE_INVALID_TYPE = 60; INVALID_ACTION_USE_CONSUMABLE_NOT_OWNED = 61; INVALID_ACTION_PLACE_WARD_NO_CHARGES = 62; INVALID_ACTION_PLACE_WARD_CANT_PLACE = 63; INVALID_ACTION_PLACE_WARD_BAD_DESTINATION = 64; INVALID_ACTION_PLACE_WARD_OUT_OF_RANGE = 65; MAP_SET_TEAM_ASPAWN_AREA_BAD_POSITION = 66; MAP_ADD_BUSH_BAD_POSITION = 67; MAP_REMOVE_BUSH_BAD_POSITION = 68; MAP_ADD_WALL_BAD_POSITION = 69; MAP_REMOVE_WALL_BAD_POSITION = 70; MAP_ADD_HOLE_BAD_POSITION = 71; MAP_REMOVE_HOLE_BAD_POSITION = 72; MAP_ADD_ALTAR_BAD_POSITION = 73; MAP_REMOVE_ALTAR_BAD_POSITION = 74; MAP_GET_BUSH_BAD_POSITION = 75; MAP_GET_WALL_BAD_POSITION = 76; MAP_GET_HOLE_BAD_POSITION = 77; MAP_GET_ALTAR_BAD_POSITION = 78; MAP_GET_CAMP_HANDLE_AT_BAD_POSITION = 79; MAP_ADD_CAMP_BAD_POSITION = 80; MAP_SET_CAMP_BAD_POSITION = 81; INVALID_ACTION_CHAMPION_TELEPORT_BAD_DESTINATION = 82; INVALID_ACTION_RESPAWN_GROUP_BLOCKED_SPAWN = 83; INVALID_ACTION_CAMP_TELEPORT_BAD_DESTINATION = 84; TIMELINE_BAD_SEEK_POSITION = 85; TIMELINE_BAD_SEEK_SUBSTEP = 86; API_NO_MAP = 87; MANAGED_RESOURCES_BAD_POSITION = 88; MANAGED_RESOURCES_BAD_RADIUS = 89; MANAGED_RESOURCES_ALIASING = 90; MANAGED_RESOURCES_METADATA_MISMATCH = 91; MANAGED_RESOURCES_OPAQUE_ORIGIN = 92; API_INVALID_TEAM = 93; API_INVALID_PERSPECTIVE = 94; API_NOT_INITIALIZED = 95; API_BAD_POSITION = 96; API_NOT_IN_VISION = 97; API_NOT_FOUND = 98; API_INVALID_CAMP_GROUP = 99; API_INVALID_CAMP_INFO = 100; API_INVALID_CAMP = 101; API_INVALID_CHAMPION = 102; API_INVALID_WARD = 103; API_INVALID_ABILITY = 104; API_NOT_TEAMMATE = 105; API_CAMP_GROUP_NOT_WAITING_TO_RESPAWN = 106; API_CHAMPION_ALIVE = 107; API_INVALID_CHAMPION_TYPE = 108; API_INVALID_CAMP_TYPE = 109; API_VALUE_OUT_OF_RANGE = 110; API_BUFFER_TOO_SMALL = 111; API_NOT_OWNER = 112; INVALID_ACTION_RECALL_ALREADY_USED = 113; INVALID_ACTION_SUBMIT_GEMS_ALREADY_USED = 114; INVALID_ACTION_CANCEL_CHANNEL_NOT_CHANNELING = 115; INVALID_ACTION_CANCEL_CHANNEL_ALREADY_USED = 116; INVALID_ACTION_PLACE_WARD_ALLY_WARD_PRESENT = 117; INVALID_ACTION_ALTAR_LOCK_BAD_ALTAR = 118; INVALID_ACTION_ALTAR_LOCK_OUT_OF_RANGE = 119; INVALID_ACTION_ALTAR_LOCK_ALREADY_LOCKED = 120; INVALID_ACTION_IS_TELEPORTING = 123; INVALID_ACTION_CANCEL_CHANNEL_NOT_CANCELLABLE = 124; INVALID_ACTION_SUBMIT_GEMS_ALTAR_LOCKED = 125; INVALID_ACTION_SPELL_CAST_ALREADY_MOVED = 126; INVALID_ACTION_MOVE_EXCLUSIVE_SPELL_CAST = 127; INVALID_ACTION_SELL_NOT_TAVI = 128; INVALID_ACTION_SELL_INVALID_ITEM = 129; INVALID_ACTION_SELL_NOT_OWNED = 130; INVALID_ACTION_SELL_ALREADY_SOLD = 131; INVALID_ACTION_SELL_GOLD_OVERFLOW = 132; INVALID_ACTION_SELL_NOT_ON_SPAWN = 133
+class ErrorCode(IntEnum): SUCCESS = 0; INVALID_HANDLE = 1; OUT_OF_MEMORY = 2; FILE_NOT_FOUND = 3; NULL_POINTER = 4; INVALID_ARGUMENT = 5; MAP_PARSE_ERROR = 6; INVALID_MAP_FILE = 7; INVALID_MAP_VERSION = 8; REPLAY_PARSE_ERROR = 9; INVALID_REPLAY_FILE = 10; INVALID_REPLAY_VERSION = 11; INVALID_DRAFT = 12; DRAFT_NOT_DRAFTING = 13; DRAFT_DUPLICATE_CHAMPION = 14; DRAFT_INVALID_ROUND = 15; DRAFT_UNAVAILABLE = 16; ALREADY_INITIALIZED = 17; INVALID_ACTION = 18; INVALID_ACTION_MEMORY_BAD_RANGE = 19; INVALID_ACTION_MEMORY_DRAFT_FROZEN = 20; INVALID_ACTION_MOVE_CANT_MOVE = 21; INVALID_ACTION_MOVE_BAD_DESTINATION = 22; INVALID_ACTION_SPELL_CAST_INVALID_SOURCE = 23; INVALID_ACTION_SPELL_CAST_INVALID_SLOT = 24; INVALID_ACTION_SPELL_CAST_NO_ABILITY = 25; INVALID_ACTION_SPELL_CAST_CANT_CAST = 26; INVALID_ACTION_SPELL_CAST_ALREADY_CAST = 27; INVALID_ACTION_SPELL_CAST_ON_COOLDOWN = 28; INVALID_ACTION_SPELL_CAST_NO_CHARGES = 29; INVALID_ACTION_SPELL_CAST_BAD_TARGET = 30; INVALID_ACTION_SPELL_CAST_OUT_OF_RANGE = 31; INVALID_ACTION_SPELL_CAST_BAD_DESTINATION = 32; INVALID_ACTION_CANT_ACT = 33; INVALID_ACTION_IS_RECALLING = 34; INVALID_ACTION_IS_SUBMITTING_GEMS = 35; INVALID_ACTION_MOVE_ALREADY_MOVED = 36; INVALID_ACTION_MOVE_OUT_OF_RANGE = 37; INVALID_ACTION_MOVE_UNREACHABLE = 38; INVALID_ACTION_ATTACK_INVALID_SOURCE = 39; INVALID_ACTION_ATTACK_CANT_ATTACK = 40; INVALID_ACTION_ATTACK_ALREADY_ATTACKED = 41; INVALID_ACTION_ATTACK_BAD_TARGET = 42; INVALID_ACTION_ATTACK_OUT_OF_RANGE = 43; INVALID_ACTION_RECALL_CANT_CHANNEL = 44; INVALID_ACTION_SUBMIT_GEMS_CANT_CHANNEL = 45; INVALID_ACTION_SUBMIT_GEMS_NO_GEMS = 46; INVALID_ACTION_SUBMIT_GEMS_BAD_ALTAR = 47; INVALID_ACTION_SUBMIT_GEMS_OUT_OF_RANGE = 48; INVALID_ACTION_BUY_ITEM_NOT_ON_SPAWN = 49; INVALID_ACTION_BUY_ITEM_INVALID_ITEM = 50; INVALID_ACTION_BUY_ITEM_INVALID_COUNT = 51; INVALID_ACTION_BUY_ITEM_NOT_ENOUGH_GOLD = 52; INVALID_ACTION_BUY_ITEM_INVENTORY_FULL = 53; INVALID_ACTION_BUY_ITEM_STATS_OVERFLOW = 54; INVALID_ACTION_BUY_CONSUMABLE_NOT_ON_SPAWN = 55; INVALID_ACTION_BUY_CONSUMABLE_INVALID_TYPE = 56; INVALID_ACTION_BUY_CONSUMABLE_INVALID_COUNT = 57; INVALID_ACTION_BUY_CONSUMABLE_INVENTORY_FULL = 58; INVALID_ACTION_BUY_CONSUMABLE_NOT_ENOUGH_GOLD = 59; INVALID_ACTION_USE_CONSUMABLE_INVALID_TYPE = 60; INVALID_ACTION_USE_CONSUMABLE_NOT_OWNED = 61; INVALID_ACTION_PLACE_WARD_NO_CHARGES = 62; INVALID_ACTION_PLACE_WARD_CANT_PLACE = 63; INVALID_ACTION_PLACE_WARD_BAD_DESTINATION = 64; INVALID_ACTION_PLACE_WARD_OUT_OF_RANGE = 65; MAP_SET_TEAM_ASPAWN_AREA_BAD_POSITION = 66; MAP_ADD_BUSH_BAD_POSITION = 67; MAP_REMOVE_BUSH_BAD_POSITION = 68; MAP_ADD_WALL_BAD_POSITION = 69; MAP_REMOVE_WALL_BAD_POSITION = 70; MAP_ADD_HOLE_BAD_POSITION = 71; MAP_REMOVE_HOLE_BAD_POSITION = 72; MAP_ADD_ALTAR_BAD_POSITION = 73; MAP_REMOVE_ALTAR_BAD_POSITION = 74; MAP_GET_BUSH_BAD_POSITION = 75; MAP_GET_WALL_BAD_POSITION = 76; MAP_GET_HOLE_BAD_POSITION = 77; MAP_GET_ALTAR_BAD_POSITION = 78; MAP_GET_CAMP_HANDLE_AT_BAD_POSITION = 79; MAP_ADD_CAMP_BAD_POSITION = 80; MAP_SET_CAMP_BAD_POSITION = 81; INVALID_ACTION_CHAMPION_TELEPORT_BAD_DESTINATION = 82; INVALID_ACTION_RESPAWN_GROUP_BLOCKED_SPAWN = 83; INVALID_ACTION_CAMP_TELEPORT_BAD_DESTINATION = 84; TIMELINE_BAD_SEEK_POSITION = 85; TIMELINE_BAD_SEEK_SUBSTEP = 86; API_NO_MAP = 87; MANAGED_RESOURCES_BAD_POSITION = 88; MANAGED_RESOURCES_BAD_RADIUS = 89; MANAGED_RESOURCES_ALIASING = 90; MANAGED_RESOURCES_METADATA_MISMATCH = 91; MANAGED_RESOURCES_OPAQUE_ORIGIN = 92; API_INVALID_TEAM = 93; API_INVALID_PERSPECTIVE = 94; API_NOT_INITIALIZED = 95; API_BAD_POSITION = 96; API_NOT_IN_VISION = 97; API_NOT_FOUND = 98; API_INVALID_CAMP_GROUP = 99; API_INVALID_CAMP_INFO = 100; API_INVALID_CAMP = 101; API_INVALID_CHAMPION = 102; API_INVALID_WARD = 103; API_INVALID_ABILITY = 104; API_NOT_TEAMMATE = 105; API_CAMP_GROUP_NOT_WAITING_TO_RESPAWN = 106; API_CHAMPION_ALIVE = 107; API_INVALID_CHAMPION_TYPE = 108; API_INVALID_CAMP_TYPE = 109; API_VALUE_OUT_OF_RANGE = 110; API_BUFFER_TOO_SMALL = 111; API_NOT_OWNER = 112; INVALID_ACTION_RECALL_ALREADY_USED = 113; INVALID_ACTION_SUBMIT_GEMS_ALREADY_USED = 114; INVALID_ACTION_CANCEL_CHANNEL_NOT_CHANNELING = 115; INVALID_ACTION_CANCEL_CHANNEL_ALREADY_USED = 116; INVALID_ACTION_PLACE_WARD_ALLY_WARD_PRESENT = 117; INVALID_ACTION_ALTAR_LOCK_BAD_ALTAR = 118; INVALID_ACTION_ALTAR_LOCK_OUT_OF_RANGE = 119; INVALID_ACTION_ALTAR_LOCK_ALREADY_LOCKED = 120; INVALID_ACTION_IS_TELEPORTING = 123; INVALID_ACTION_CANCEL_CHANNEL_NOT_CANCELLABLE = 124; INVALID_ACTION_SUBMIT_GEMS_ALTAR_LOCKED = 125; INVALID_ACTION_SPELL_CAST_ALREADY_MOVED = 126; INVALID_ACTION_MOVE_EXCLUSIVE_SPELL_CAST = 127; INVALID_ACTION_SELL_NOT_TAVI = 128; INVALID_ACTION_SELL_INVALID_ITEM = 129; INVALID_ACTION_SELL_NOT_OWNED = 130; INVALID_ACTION_SELL_ALREADY_SOLD = 131; INVALID_ACTION_SELL_GOLD_OVERFLOW = 132; INVALID_ACTION_SELL_NOT_ON_SPAWN = 133; DRAFT_ALREADY_PICKED = 134; DRAFT_NO_CHAMPION_SELECTED = 135
 ```
 
 ### fuel_remaining
@@ -585,6 +587,8 @@ def global_submitted_gems(team: Team) -> int
 ```
 
 Return the total gems a team has tributed. Args: team: Team to count.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Use this value in your bot's draft or turn logic.
 
@@ -659,6 +663,8 @@ def me() -> Champion
 
 This bot's champion; raises ValueError during the draft.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Use this value in your bot's draft or turn logic.
 
 ```python
@@ -668,7 +674,7 @@ result = bc.me()
 ### PassiveType
 
 ```python
-class PassiveType(IntEnum): NONE = 0; BONUS_GOLD = 1; REMOTE_SHOP = 2; GEM_FOCUS = 3; SPLASH_ATTACK = 4; HEALTH_STRENGTH = 5; RESET_COOLDOWNS_ON_KILL = 6; RETALIATION = 7; STUN_IMMUNITY = 8
+class PassiveType(IntEnum): NONE = 0; BONUS_GOLD = 1; REMOTE_SHOP = 2; GEM_FOCUS = 3; SPLASH_ATTACK = 4; HEALTH_STRENGTH = 5; RESET_COOLDOWNS_ON_KILL = 6; RETALIATION = 7; STUN_IMMUNITY = 8; MISSING_HEALTH_DAMAGE = 10
 ```
 
 Champion passive.
@@ -676,7 +682,7 @@ Champion passive.
 Public SDK type declaration.
 
 ```python
-class PassiveType(IntEnum): NONE = 0; BONUS_GOLD = 1; REMOTE_SHOP = 2; GEM_FOCUS = 3; SPLASH_ATTACK = 4; HEALTH_STRENGTH = 5; RESET_COOLDOWNS_ON_KILL = 6; RETALIATION = 7; STUN_IMMUNITY = 8
+class PassiveType(IntEnum): NONE = 0; BONUS_GOLD = 1; REMOTE_SHOP = 2; GEM_FOCUS = 3; SPLASH_ATTACK = 4; HEALTH_STRENGTH = 5; RESET_COOLDOWNS_ON_KILL = 6; RETALIATION = 7; STUN_IMMUNITY = 8; MISSING_HEALTH_DAMAGE = 10
 ```
 
 ### resign
@@ -933,6 +939,10 @@ def cooldown(self) -> int
 
 Return the remaining cooldown; 0 means ready.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate an ability before choosing a spell.
 
 ```python
@@ -947,7 +957,11 @@ result = subject.cooldown()
 def damage_amount(self, target: Optional[Champion] = None) -> float
 ```
 
-Return the damage the ability would deal, after mitigation and shields if a target is given. Args: target: Optional visible champion that would be hit.
+Return Focus-scaled damage, including dash landing damage and caster outgoing bonuses such as Heart of Ruin's passive. Without a target, excludes target-dependent modifiers, shields and health limits. With a target, predict health lost after outgoing bonuses, mitigation and shields, capped at current health. Does not check range or landing area. Args: target: Optional visible champion that would be hit.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate an ability before choosing a spell.
 
@@ -1005,6 +1019,10 @@ def heal_amount(self, target: Optional[Champion] = None) -> float
 ```
 
 Return the healing the ability would do, capped at the target's missing health if a target is given. Args: target: Optional visible champion that would be healed.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate an ability before choosing a spell.
 
@@ -1140,6 +1158,10 @@ def is_on_cooldown(self) -> bool
 
 Return whether the cooldown is still running.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate an ability before choosing a spell.
 
 ```python
@@ -1155,6 +1177,10 @@ def is_ready(self) -> bool
 ```
 
 Check whether this ability is ready to cast.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate an ability before choosing a spell.
 
@@ -1188,6 +1214,10 @@ def mask_into(self, out: Bitboard) -> None
 
 Like valid_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate an ability before choosing a spell.
 
 Inputs:
@@ -1206,6 +1236,10 @@ def shield_amount(self, target: Optional[Champion] = None) -> float
 ```
 
 Return the shield the ability would grant. Args: target: Optional visible champion that would be shielded.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate an ability before choosing a spell.
 
@@ -1242,6 +1276,10 @@ def use(self, target: Optional[Union[Unit, Vec2]] = None) -> bool
 
 Cast on a unit, at a ground tile, or without a target. Unit casts land on the target's tile. Returns False for a newly revealed obstruction; known invalid targets raise Error. Args: target: Champion or camp to cast on, a tile to cast at, or None for an untargeted ability.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate an ability before choosing a spell.
 
 Inputs:
@@ -1276,6 +1314,10 @@ def valid_tiles(self) -> Bitboard
 ```
 
 Return the tiles within casting range; does not check visibility or occupancy.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate an ability before choosing a spell.
 
@@ -3071,6 +3113,10 @@ def focus(self) -> float
 
 Return current focus; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate a visible camp before choosing where to farm.
 
 Inputs:
@@ -3087,6 +3133,10 @@ def health(self) -> float
 ```
 
 Return current health; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate a visible camp before choosing where to farm.
 
@@ -3105,6 +3155,10 @@ def is_alive(self) -> bool
 
 Query whether this camp is living (awake or asleep); uses the visibility checks of state().
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate a visible camp before choosing where to farm.
 
 Inputs:
@@ -3121,6 +3175,10 @@ def is_asleep(self) -> bool
 ```
 
 Query whether this camp is living but dormant; uses the visibility checks of state().
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate a visible camp before choosing where to farm.
 
@@ -3139,6 +3197,10 @@ def is_awake(self) -> bool
 
 Query whether this camp is awake; uses the same visibility checks as state().
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate a visible camp before choosing where to farm.
 
 Inputs:
@@ -3155,6 +3217,10 @@ def is_dead(self) -> bool
 ```
 
 Query whether this camp is dead; uses the same visibility checks as state().
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate a visible camp before choosing where to farm.
 
@@ -3216,6 +3282,23 @@ Inputs:
 is_gold_cluster = subject.is_gold_cluster()
 ```
 
+### is_golem
+
+```python
+def is_golem(self) -> bool
+```
+
+Check whether this camp is a golem.
+
+Evaluate a visible camp before choosing where to farm.
+
+Inputs:
+- subject: bc.Camp (a valid instance)
+
+```python
+is_golem = subject.is_golem()
+```
+
 ### is_monolith
 
 ```python
@@ -3240,6 +3323,8 @@ def is_visible(self) -> bool
 ```
 
 Return whether the camp is currently visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate a visible camp before choosing where to farm.
 
@@ -3292,6 +3377,10 @@ def max_health(self) -> float
 
 Return current maximum health; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate a visible camp before choosing where to farm.
 
 Inputs:
@@ -3308,6 +3397,10 @@ def position(self) -> Vec2
 ```
 
 Return the current tile; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate a visible camp before choosing where to farm.
 
@@ -3343,6 +3436,10 @@ def state(self) -> CampState
 
 Return CampState.DEAD, ALIVE (awake), or ASLEEP (living but dormant). The current tile, or last occupied tile when dead, must be in vision; hidden camps raise Error with API_NOT_IN_VISION. Separate from camp-group state.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate a visible camp before choosing where to farm.
 
 Inputs:
@@ -3359,6 +3456,10 @@ def strength(self) -> float
 ```
 
 Return current strength; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate a visible camp before choosing where to farm.
 
@@ -3532,6 +3633,10 @@ def attack(self, target: Union[Unit, AltarLock]) -> None
 
 Basic-attack a visible champion, camp or altar lock in range; requires self. Args: target: Unit or altar lock to attack.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 Inputs:
@@ -3550,6 +3655,10 @@ def attack_range(self) -> int
 ```
 
 Return the attack range in Chebyshev tiles; melee champions have range 1.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -3583,6 +3692,8 @@ def buy(self, kind: Union[ItemType, ConsumableType], count: int = 1) -> None
 
 Buy count items, or one consumable. Args: kind: Item or consumable to buy. count: Number of items to buy; consumables are bought one at a time.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 Inputs:
@@ -3603,6 +3714,10 @@ def can_attack(self) -> bool
 
 Check whether this champion can attack.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Check the action allowance before spending fuel to choose an attack target.
 
 ```python
@@ -3617,6 +3732,10 @@ def can_buy(self, item: Union[ItemType, ConsumableType], count: object = _COUNT_
 ```
 
 Return whether the champion can buy an item or consumable in its current state. Args: item: Item or consumable to buy. count: Number of copies to buy.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -3638,6 +3757,10 @@ def can_cast(self) -> bool
 
 Check whether this champion can cast.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Check the action allowance before spending fuel to evaluate ready abilities.
 
 ```python
@@ -3653,6 +3776,10 @@ def can_move(self) -> bool
 
 Check whether this champion can move.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Check the action allowance before spending fuel to plan a path.
 
 ```python
@@ -3667,6 +3794,10 @@ def can_sell(self) -> bool
 ```
 
 Return whether the champion can sell items in its current state.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -3684,6 +3815,8 @@ def cancel_recall(self) -> None
 
 Cancel the current recall; requires self.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3700,6 +3833,8 @@ def cancel_submit_gems(self) -> None
 
 Cancel the current tribute; requires self.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3714,7 +3849,7 @@ subject.cancel_submit_gems()
 def champion_name(self) -> ChampionType
 ```
 
-Return the champion's type.
+Return the champion's type; readable without vision.
 
 Evaluate your champion's options during its turn.
 
@@ -3767,6 +3902,8 @@ def end_turn(self) -> None
 
 End the turn now; requires self.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3782,6 +3919,10 @@ def focus(self) -> float
 ```
 
 Return current focus; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -3799,6 +3940,10 @@ def gem_count(self) -> int
 
 Return the gems the champion is carrying.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3814,6 +3959,8 @@ def gold_count(self) -> int
 ```
 
 Return the gold the champion is carrying.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -3831,6 +3978,10 @@ def has_completed_turn(self) -> bool
 
 Check whether this champion has completed its turn.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3846,6 +3997,10 @@ def health(self) -> float
 ```
 
 Return current health; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Recall when badly injured and safe from interruption.
 
@@ -3866,6 +4021,8 @@ def is_alive(self) -> bool
 
 Return whether the champion is alive.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3881,6 +4038,8 @@ def is_ally(self) -> bool
 ```
 
 Check whether this champion belongs to the observing team.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -3898,6 +4057,8 @@ def is_enemy(self) -> bool
 
 Check whether this champion belongs to the opposing team.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3913,6 +4074,10 @@ def is_recalling(self) -> bool
 ```
 
 Check whether this champion is recalling.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -3930,6 +4095,10 @@ def is_submitting_gems(self) -> bool
 
 Check whether this champion is submitting gems.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3945,6 +4114,10 @@ def is_teleporting(self) -> bool
 ```
 
 Check whether this champion is teleporting.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -3978,6 +4151,10 @@ def item_count(self) -> list[int]
 
 Carried item counts, indexed by ItemType.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -3993,6 +4170,10 @@ def max_health(self) -> float
 ```
 
 Return current maximum health; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Recall when badly injured and safe from interruption.
 
@@ -4013,6 +4194,8 @@ def move(self, delta: Vec2) -> bool
 
 Return False for a newly revealed obstruction; known invalid destinations raise Error. Args: delta: Displacement from the current position.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Take a planned step; false means no movement occurred.
 
 Inputs:
@@ -4032,6 +4215,8 @@ def move_absolute(self, destination: Vec2) -> bool
 
 Return False for a newly revealed obstruction; known invalid destinations raise Error. Args: destination: Map tile to move to.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Take a planned step; false means no movement occurred.
 
 Inputs:
@@ -4049,9 +4234,11 @@ if me.can_move():
 def move_towards(self, target: Vec2) -> bool
 ```
 
-Move to the reachable tile on a shortest path to target, avoiding walls, holes, altars, the enemy spawn and visible units. Return False without moving when already there, unable to move, or target is blocked or unreachable, and for a newly revealed obstruction. Args: target: Map tile to approach.
+Move to the reachable tile on a shortest path to target. Always treat the target as free for pathfinding, while avoiding other walls, holes, altars, enemy spawn tiles, visible units and teleport reservations. Return False when already there, unable to move, no route exists, or a hidden obstruction is revealed. The engine still validates the chosen landing tile: trying to enter a known blocked target raises Error. Args: target: Map tile to approach.
 
-Take a planned step; false means no movement occurred.
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+Path towards a target even when its tile is blocked. Stop at the desired range: the engine still rejects landing on a known blocked tile.
 
 Inputs:
 - destination: a destination selected by your pathfinder
@@ -4086,6 +4273,8 @@ def place_ward(self, destination: Vec2) -> bool
 
 Return False for a newly revealed obstruction; known invalid destinations raise Error. Args: destination: Tile to place the ward on.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 Inputs:
@@ -4105,6 +4294,10 @@ def position(self) -> Vec2
 
 Return the current tile; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4120,6 +4313,10 @@ def prev_priority(self) -> int
 ```
 
 Return the priority used for the current round.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -4137,6 +4334,10 @@ def priority(self) -> int
 
 Return the priority that will apply from the next round.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4152,6 +4353,8 @@ def recall(self) -> None
 ```
 
 Start channelling a recall to the team spawn; requires self.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Recall when badly injured and safe from interruption.
 
@@ -4172,6 +4375,10 @@ def remaining_channel_time(self) -> int
 
 Return the rounds left on the current recall, tribute or teleport channel.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4188,6 +4395,10 @@ def restrictions(self) -> BuffRestrictions
 
 Return the actions the champion's buffs currently prohibit.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4203,6 +4414,8 @@ def sell(self, kind: ItemType, count: int = 1) -> None
 ```
 
 Sell items; requires self and the engine validates location and inventory. Args: kind: Item to sell. count: Number of copies to sell.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -4224,6 +4437,8 @@ def set_priority(self, priority: int) -> None
 
 Set the champion's scheduling priority; requires self. Args: priority: New priority; takes effect from the next round and persists.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 Inputs:
@@ -4243,6 +4458,10 @@ def state(self) -> ChampionState
 
 Return the champion's life, channel and action flags.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4259,6 +4478,10 @@ def strength(self) -> float
 
 Return current strength; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4274,6 +4497,8 @@ def submit_gems(self, altar: Vec2) -> None
 ```
 
 Start tributing carried gems at an altar; requires self. Args: altar: Altar tile to tribute at.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -4292,7 +4517,9 @@ subject.submit_gems(altar)
 def team(self) -> Team
 ```
 
-Return the champion's team.
+Return the champion's team; readable without vision.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -4310,6 +4537,10 @@ def visible_tiles(self) -> Bitboard
 
 Current vision for this champion.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4325,6 +4556,8 @@ def visible_tiles_from(self, position: Vec2) -> Bitboard
 ```
 
 Vision this champion would have at position. Args: position: Hypothetical tile to see from.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -4344,6 +4577,8 @@ def visible_tiles_from_into(self, position: Vec2, out: Bitboard) -> None
 ```
 
 Like visible_tiles_from, but writes into out. Args: position: Hypothetical tile to see from. out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -4365,6 +4600,10 @@ def visible_tiles_into(self, out: Bitboard) -> None
 
 Like visible_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 Inputs:
@@ -4384,6 +4623,8 @@ def ward_cooldown(self) -> int
 
 Return the rounds until another ward can be placed.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4400,6 +4641,8 @@ def ward_placement_tiles(self) -> Bitboard
 
 Return the tiles where this champion could place a ward now.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -4415,6 +4658,8 @@ def ward_placement_tiles_into(self, out: Bitboard) -> None
 ```
 
 Like ward_placement_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -4434,6 +4679,8 @@ def ward_positions(self) -> list[Vec2]
 ```
 
 Return the tiles of this champion's placed wards.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Evaluate your champion's options during its turn.
 
@@ -4837,6 +5084,10 @@ def count(self) -> int
 
 Return how many the champion is carrying.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Plan a purchase or use an owned consumable.
 
 Inputs:
@@ -4870,6 +5121,8 @@ def use(self, destination: Optional[Vec2] = None) -> bool
 ```
 
 Return False for a newly revealed obstruction; known invalid destinations raise Error. Args: destination: Tile to use the consumable at.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Plan a purchase or use an owned consumable.
 
@@ -5136,6 +5389,25 @@ Inputs:
 
 ```python
 result = subject.copy()
+```
+
+### copy_from
+
+```python
+def copy_from(self, source: DistanceField, mask: Optional[Bitboard] = None) -> None
+```
+
+Copy into this field, reusing its storage. Self-copy is a no-op. Without a mask, copy every value. With a mask, copy only selected tiles; all unselected destination values are preserved and mask padding is ignored. Args: source: Field to copy from. mask: Tiles to copy, or None to copy the whole field.
+
+Update selected tiles while preserving the rest of an existing distance field.
+
+Inputs:
+- destination: existing distance field to update
+- source: distance field to copy from
+- mask: bitboard selecting the tiles to copy
+
+```python
+destination.copy_from(source, mask=mask)
 ```
 
 ### export_linear_buffer
@@ -5407,6 +5679,8 @@ def pick(champion: ChampionDraft) -> None
 
 Pick a champion for the current draft round; only valid during the draft. Args: champion: Champion to pick.
 
+**draft**: This function can only be used during draft phase, and not by bots during gameplay
+
 Choose your team's roster during the draft phase.
 
 Inputs:
@@ -5530,6 +5804,8 @@ def submit(self, data: Union[bytes, bytearray, memoryview, DraftMemoryBuffer]) -
 ```
 
 Submit bytes-like data as the next draft memory. Args: data: Bytes-like object to pass to this team's gameplay bots.
+
+**draft**: This function can only be used during draft phase, and not by bots during gameplay
 
 Pass your drafting decisions to the bot's later turns using draft memory.
 
@@ -6057,6 +6333,8 @@ def state(self) -> CampGroupState
 
 Return the group's current state.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Read the remaining respawn rounds for a group with an original spawn tile in current vision. Alive and unclaimed-reward states have no countdown.
 
 Inputs:
@@ -6553,6 +6831,8 @@ def visible_tiles(self) -> Bitboard
 
 Return the tiles visible from the reservation.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -6569,6 +6849,8 @@ def visible_tiles_into(self, out: Bitboard) -> None
 ```
 
 Like visible_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -6620,6 +6902,8 @@ def attack_range(self) -> int
 
 Return the attack range in Chebyshev tiles; melee units have range 1.
 
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -6636,6 +6920,10 @@ def attack_tiles(self) -> Bitboard
 
 Return the tiles within attack range of the unit's current position.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -6651,6 +6939,10 @@ def attack_tiles_into(self, out: Bitboard) -> None
 ```
 
 Like attack_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -6671,6 +6963,10 @@ def buffs(self) -> BuffCollection
 
 Capture the unit's current buffs; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -6687,6 +6983,10 @@ def focus(self) -> float
 
 Return current focus; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -6702,6 +7002,10 @@ def health(self) -> float
 ```
 
 Return current health; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -6735,6 +7039,10 @@ def max_health(self) -> float
 
 Return current maximum health; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -6751,6 +7059,10 @@ def position(self) -> Vec2
 
 Return the current tile; raises Error if the unit is not visible.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Evaluate your champion's options during its turn.
 
 ```python
@@ -6766,6 +7078,10 @@ def strength(self) -> float
 ```
 
 Return current strength; raises Error if the unit is not visible.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Evaluate your champion's options during its turn.
 
@@ -7028,6 +7344,10 @@ def altar_lock_at(position: Vec2) -> AltarLock
 
 The altar lock on a tile, ally first. Args: position: Tile to query.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7045,6 +7365,8 @@ def altar_lock_tiles(team: Optional[Team] = None) -> Bitboard
 
 Return the tiles of visible altar locks. Args: team: Team to include, or None for both teams.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7061,6 +7383,8 @@ def altar_lock_tiles_into(out: Bitboard, team: Optional[Team] = None) -> None
 ```
 
 Like altar_lock_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten. team: Team to include, or None for both teams.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7080,6 +7404,8 @@ def altar_locks(team: Optional[Team] = None) -> list[AltarLock]
 
 Return snapshots of visible altar locks. Args: team: Team to include, or None for both teams.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7089,6 +7415,76 @@ Inputs:
 result = bc.vision.altar_locks(team)
 ```
 
+### asleep_camp_tiles
+
+```python
+def asleep_camp_tiles() -> Bitboard
+```
+
+Return the tiles of visible asleep camps. Dead camps are excluded.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+Check visible objects before choosing a destination.
+
+```python
+result = bc.vision.asleep_camp_tiles()
+```
+
+### asleep_camp_tiles_into
+
+```python
+def asleep_camp_tiles_into(out: Bitboard) -> None
+```
+
+Like asleep_camp_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+Check visible objects before choosing a destination.
+
+Inputs:
+- out: Bitboard
+
+```python
+bc.vision.asleep_camp_tiles_into(out)
+```
+
+### awake_camp_tiles
+
+```python
+def awake_camp_tiles() -> Bitboard
+```
+
+Return the tiles of visible awake camps. Dead camps are excluded.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+Check visible objects before choosing a destination.
+
+```python
+result = bc.vision.awake_camp_tiles()
+```
+
+### awake_camp_tiles_into
+
+```python
+def awake_camp_tiles_into(out: Bitboard) -> None
+```
+
+Like awake_camp_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+Check visible objects before choosing a destination.
+
+Inputs:
+- out: Bitboard
+
+```python
+bc.vision.awake_camp_tiles_into(out)
+```
+
 ### camp_at
 
 ```python
@@ -7096,6 +7492,10 @@ def camp_at(position: Vec2) -> Camp
 ```
 
 Return the visible camp currently on a tile; raises Error if there is none or the tile is hidden. Args: position: Tile to query.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Check visible objects before choosing a destination.
 
@@ -7114,6 +7514,8 @@ def camp_groups() -> list[_map.CampGroup]
 
 Camp groups with at least one spawn tile in vision.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 ```python
@@ -7128,6 +7530,8 @@ def camp_tiles() -> Bitboard
 
 Return the tiles of visible camps.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 ```python
@@ -7141,6 +7545,8 @@ def camp_tiles_into(out: Bitboard) -> None
 ```
 
 Like camp_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7159,6 +7565,8 @@ def camps() -> list[Camp]
 
 Return the visible camps.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 ```python
@@ -7172,6 +7580,10 @@ def champion_at(position: Vec2) -> Champion
 ```
 
 Return the visible champion on a tile; raises Error if there is none or the tile is hidden. Args: position: Tile to query.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Check visible objects before choosing a destination.
 
@@ -7190,6 +7602,8 @@ def champion_tiles(team: Optional[Team] = None) -> Bitboard
 
 Visible champions of a team, or of both teams. Args: team: Team to include, or None for both teams.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7206,6 +7620,8 @@ def champion_tiles_into(out: Bitboard, team: Optional[Team] = None) -> None
 ```
 
 Like champion_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten. team: Team to include, or None for both teams.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7225,6 +7641,8 @@ def champions(team: Optional[Team] = None) -> list[Champion]
 
 Return the visible champions. Args: team: Team to include, or None for both teams.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7241,6 +7659,8 @@ def has_altar_lock(position: Vec2) -> bool
 ```
 
 Return whether a visible altar lock of either team is on a tile. Args: position: Tile to query.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7259,6 +7679,8 @@ def has_camp(position: Vec2) -> bool
 
 Return whether a visible camp is on a tile. Args: position: Tile to query.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7275,6 +7697,8 @@ def has_champion(position: Vec2) -> bool
 ```
 
 Return whether a visible champion is on a tile. Args: position: Tile to query.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7293,6 +7717,8 @@ def has_teleport(position: Vec2) -> bool
 
 Return whether a visible teleport reservation is on a tile. Args: position: Tile to query.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7310,6 +7736,8 @@ def has_ward(position: Vec2, team: Optional[Team] = None) -> bool
 
 Return whether a visible ward is on a tile; hidden wards return False. Args: position: Tile to query. team: Team to restrict to, or None for either team.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7320,6 +7748,25 @@ Inputs:
 has_ward = bc.vision.has_ward(position, team)
 ```
 
+### in_vision
+
+```python
+def in_vision(position: Vec2) -> bool
+```
+
+Check current self vision, including owned ward vision, even on empty tiles. Hidden tiles return False; out-of-bounds positions raise Error with API_BAD_POSITION. Args: position: Tile to query.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+Check visible objects before choosing a destination.
+
+Inputs:
+- position: Vec2
+
+```python
+result = bc.vision.in_vision(position)
+```
+
 ### teleport_at
 
 ```python
@@ -7327,6 +7774,10 @@ def teleport_at(position: Vec2) -> Teleport
 ```
 
 The teleport reservation on a tile. Args: position: Tile to query.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Check visible objects before choosing a destination.
 
@@ -7345,6 +7796,8 @@ def teleport_tiles() -> Bitboard
 
 Return the tiles of visible teleport reservations.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 ```python
@@ -7358,6 +7811,8 @@ def teleport_tiles_into(out: Bitboard) -> None
 ```
 
 Like teleport_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7376,6 +7831,8 @@ def teleports() -> list[Teleport]
 
 Return snapshots of visible teleport reservations.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 ```python
@@ -7390,6 +7847,8 @@ def visible_tiles() -> Bitboard
 
 Return every tile visible to the bot's champion.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 ```python
@@ -7403,6 +7862,8 @@ def visible_tiles_into(out: Bitboard) -> None
 ```
 
 Like visible_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7420,6 +7881,10 @@ def ward_at(position: Vec2, team: Optional[Team] = None) -> Ward
 ```
 
 Snapshot of the ward on a tile, optionally of one team. Args: position: Tile to query. team: Team to restrict to, or None for either team.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
+**vision**: This function requires you to have the subject in vision.
 
 Check visible objects before choosing a destination.
 
@@ -7439,6 +7904,8 @@ def ward_tiles(team: Optional[Team] = None) -> Bitboard
 
 Return the tiles of visible wards. Args: team: Team to include, or None for both teams.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7455,6 +7922,8 @@ def ward_tiles_into(out: Bitboard, team: Optional[Team] = None) -> None
 ```
 
 Like ward_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten. team: Team to include, or None for both teams.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7473,6 +7942,8 @@ def wards(team: Optional[Team] = None) -> list[Ward]
 ```
 
 Snapshots of visible wards, optionally of one team. Args: team: Team to include, or None for both teams.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7517,6 +7988,23 @@ Inputs:
 
 ```python
 is_enemy = subject.is_enemy()
+```
+
+### owner
+
+```python
+def owner(self) -> Champion
+```
+
+Return the owning champion captured when this ward was visible, even if the owner is hidden. Live champion state still requires the champion to be in vision.
+
+Check visible objects before choosing a destination.
+
+Inputs:
+- subject: bc.Ward (a valid instance)
+
+```python
+result = subject.owner()
 ```
 
 ### position
@@ -7578,6 +8066,8 @@ def visible_tiles(self) -> Bitboard
 
 Return the tiles this ward sees.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7594,6 +8084,8 @@ def visible_tiles_from(position: Vec2) -> Bitboard
 ```
 
 Return the vision a ward would have at a tile. Args: position: Hypothetical ward tile.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 
@@ -7612,6 +8104,8 @@ def visible_tiles_from_into(position: Vec2, out: Bitboard) -> None
 
 Like visible_tiles_from, but writes into out. Args: position: Hypothetical ward tile. out: Destination Bitboard; its previous contents are overwritten.
 
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
+
 Check visible objects before choosing a destination.
 
 Inputs:
@@ -7629,6 +8123,8 @@ def visible_tiles_into(self, out: Bitboard) -> None
 ```
 
 Like visible_tiles, but writes into out. Args: out: Destination Bitboard; its previous contents are overwritten.
+
+**gameplay**: This function can only be used by champion bots and is not usable during draft phase.
 
 Check visible objects before choosing a destination.
 

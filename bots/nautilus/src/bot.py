@@ -38,6 +38,7 @@ if TYPE_CHECKING:  # only seen by editors / type checkers, never run in the sand
     CampLayout = tuple[Bitboard, list[tuple[CampGroup, Bitboard]]]
 
 Team, Item = cambc.Team, cambc.ItemType
+DEPOSIT_THRESHOLD: int = 10
 
 
 def distance(a: Vec2, b: Vec2) -> int:
@@ -125,6 +126,23 @@ def attack_first_in_range(targets: list[Camp] | list[Champion]) -> bool:
     return False
 
 
+def attack_enemies(enemies: list[Champion]) -> None:
+    me: Champion = cambc.me()
+    
+    # check if we were able to attack them
+    if attack_first_in_range(enemies):
+        return
+    # enemy out of attack reach so move towards them
+    if me.can_move():
+        # Find the closest enemy
+        closest_enemy = min(enemies, key=lambda e: me.position().chebyshev_distance(e.position()))
+
+        if move_towards_closest(tiles_around(closest_enemy.position(), 1)):
+            # since we moved, check if the enemy is now in range
+            attack_first_in_range(enemies)
+    return
+
+
 class Bot:
     # Per-champion state survives between turns.
     chosen_stat: Optional[int]          # index into the shard tuple in buy_items (0=STR, 1=FOCUS, 2=HP)
@@ -138,26 +156,13 @@ class Bot:
         self.respawn_at = {}
 
     def play_turn(self) -> None:
-        me: Champion = cambc.me()
-
         # get a list of visible enemy champions
-        # if enemies in vision then attack
+        # if enemies in vision then attack or chase
         enemies: list[Champion] = get_visible_enemies()
         if enemies:
-            # enemy spotted. check if we were able to attack them
-            if attack_first_in_range(enemies):
-                return
-            # enemy out of attack reach so move towards them
-            if me.can_move():
-                # Find the closest enemy
-                closest_enemy = min(enemies, key=lambda e: me.position().chebyshev_distance(e.position()))
-
-                if move_towards_closest(tiles_around(closest_enemy.position(), 1)):
-                    # since we moved, check if the enemy is now in range
-                    if attack_first_in_range(enemies):
-                        return
+            attack_enemies(enemies)
             return
-                
+
         self.farm_camps()
 
     def buy_items(self) -> None:
@@ -215,3 +220,6 @@ class Bot:
         # Fresh vision after movement may reveal a camp already in range.
         if move_towards_closest(goals):
             attack_first_in_range(cambc.vision.camps())
+
+    def deposit(self) -> None:
+        pass
