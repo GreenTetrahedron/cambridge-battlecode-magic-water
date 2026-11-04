@@ -214,6 +214,9 @@ class Bot:
         if me.is_submitting_gems():     # NOTE try to implement some sort of "can I finish this tribute before die?"
             return                      # will allow the bot to decide whether to commit or flee or attack
 
+        # group up logic
+        
+
         # Priority 1: enemies in vision attack or chase
         enemies: list[Champion] = get_visible_enemies()
         if enemies:
