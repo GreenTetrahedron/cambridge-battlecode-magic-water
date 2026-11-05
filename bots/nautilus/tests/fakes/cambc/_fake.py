@@ -1,0 +1,1064 @@
+"""Pure-Python stand-in for the Cambridge Battlecode engine, used only by tests.
+
+The real ``cambc`` package needs the native ``_cambc`` module, which only exists
+inside the engine's WASI sandbox. This fake copies the engine's observable rules
+so bot code can be unit-tested on a normal Python interpreter.
+
+Every rule marked ``[measured]`` was checked against the real engine by the probe
+bot in ``tests/contract/probe_bot``; ``tests/contract/test_engine_contract.py``
+re-checks them, so if the engine changes, that test fails and this file must be
+updated.
+
+The fake is deliberately *strict*: wherever the engine raises (moving onto an
+occupied tile, reading a unit out of vision, attacking out of range, ...) the
+fake raises the same ``cambc.Error``. Tests therefore catch the crashes that
+would otherwise only show up as ``bot error:`` lines in a real match.
+
+Coordinates: ``Vec2(x, y)``; bitboards are row-major (y ascending, then x).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from typing import Union
+
+UNREACHED = 65535  # [measured] DistanceField value for unvisited tiles and walls
+SHARED_MEMORY_SIZE = 8  # [measured]
+
+
+# --------------------------------------------------------------------------- errors
+
+
+class Error(Exception):
+    """Mirror of ``cambc.Error``: engine failures raise this."""
+
+    def __init__(self, code: int = 0, message: str = "") -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+    def __str__(self) -> str:
+        return self.message
+
+
+NOT_IN_VISION = "Unit is not in vision."  # [measured] exact engine message
+
+
+class StopSimulation(Exception):
+    """Raised by ``end_turn`` once ``World.turn_limit`` turns have passed.
+
+    Lets tests drive ``main()``'s infinite loop for a fixed number of turns.
+    """
+
+
+# --------------------------------------------------------------------------- Vec2
+
+
+class Vec2:
+    __slots__ = ("_x", "_y")
+
+    NORTH: Vec2
+    NORTH_EAST: Vec2
+    EAST: Vec2
+    SOUTH_EAST: Vec2
+    SOUTH: Vec2
+    SOUTH_WEST: Vec2
+    WEST: Vec2
+    NORTH_WEST: Vec2
+
+    def __init__(self, x: int, y: int) -> None:
+        self._x = int(x)
+        self._y = int(y)
+
+    @property
+    def x(self) -> int:
+        return self._x
+
+    @property
+    def y(self) -> int:
+        return self._y
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Vec2) and self._x == other._x and self._y == other._y
+
+    def __hash__(self) -> int:
+        return hash((self._x, self._y))
+
+    def __repr__(self) -> str:
+        return f"Vec2({self._x}, {self._y})"
+
+    def __add__(self, other: Vec2) -> Vec2:
+        return Vec2(self._x + other._x, self._y + other._y)
+
+    def __sub__(self, other: Vec2) -> Vec2:
+        return Vec2(self._x - other._x, self._y - other._y)
+
+    def __mul__(self, n: int) -> Vec2:
+        return Vec2(self._x * n, self._y * n)
+
+    __rmul__ = __mul__
+
+    def __floordiv__(self, n: int) -> Vec2:
+        return Vec2(self._x // n, self._y // n)
+
+    def __neg__(self) -> Vec2:
+        return Vec2(-self._x, -self._y)
+
+    def __pos__(self) -> Vec2:
+        return self
+
+    def dot(self, other: Vec2) -> int:
+        return self._x * other._x + self._y * other._y
+
+    def cross(self, other: Vec2) -> int:
+        return self._x * other._y - self._y * other._x
+
+    def length_squared(self) -> int:
+        return self._x * self._x + self._y * self._y
+
+    def chebyshev_distance(self, other: Vec2) -> int:
+        return max(abs(self._x - other._x), abs(self._y - other._y))
+
+
+Vec2.NORTH, Vec2.NORTH_EAST, Vec2.EAST, Vec2.SOUTH_EAST = Vec2(0, 1), Vec2(1, 1), Vec2(1, 0), Vec2(1, -1)
+Vec2.SOUTH, Vec2.SOUTH_WEST, Vec2.WEST, Vec2.NORTH_WEST = Vec2(0, -1), Vec2(-1, -1), Vec2(-1, 0), Vec2(-1, 1)
+_DIRECTIONS = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
+
+
+# --------------------------------------------------------------------------- Bitboard
+
+
+class Bitboard:
+    """Map-sized tile set stored as a Python int (bit ``y * width + x``)."""
+
+    __slots__ = ("_w", "_h", "_bits")
+
+    def __init__(self) -> None:
+        world = current_world()
+        self._w = world.width
+        self._h = world.height
+        self._bits = 0
+
+    # -- helpers
+    def _full(self) -> int:
+        return (1 << (self._w * self._h)) - 1
+
+    def _index(self, position: Vec2) -> int:
+        if not (0 <= position.x < self._w and 0 <= position.y < self._h):
+            raise Error(96, "Position is outside the map.")  # [measured] raises cambc.Error
+        return position.y * self._w + position.x
+
+    def _new(self, bits: int) -> Bitboard:
+        out = Bitboard.__new__(Bitboard)
+        out._w, out._h, out._bits = self._w, self._h, bits
+        return out
+
+    @classmethod
+    def from_positions(cls, positions: Iterable[Vec2]) -> Bitboard:
+        """Test helper (not in the real API)."""
+        board = cls()
+        for p in positions:
+            board.set(p)
+        return board
+
+    # -- operators [measured: &=, |= mutate and return the same object; & | make new boards]
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Bitboard) and self._bits == other._bits
+
+    __hash__ = None  # type: ignore[assignment]  # mutable, like the native board
+
+    def __invert__(self) -> Bitboard:
+        return self._new(~self._bits & self._full())
+
+    def __and__(self, other: Bitboard) -> Bitboard:
+        return self._new(self._bits & other._bits)
+
+    def __or__(self, other: Bitboard) -> Bitboard:
+        return self._new(self._bits | other._bits)
+
+    def __xor__(self, other: Bitboard) -> Bitboard:
+        return self._new(self._bits ^ other._bits)
+
+    def __iand__(self, other: Bitboard) -> Bitboard:
+        self._bits &= other._bits
+        return self
+
+    def __ior__(self, other: Bitboard) -> Bitboard:
+        self._bits |= other._bits
+        return self
+
+    def __ixor__(self, other: Bitboard) -> Bitboard:
+        self._bits ^= other._bits
+        return self
+
+    def __repr__(self) -> str:
+        return f"Bitboard({[(p.x, p.y) for p in self.positions()]})"
+
+    # -- queries
+    def copy(self) -> Bitboard:
+        return self._new(self._bits)
+
+    def width(self) -> int:
+        return self._w
+
+    def height(self) -> int:
+        return self._h
+
+    def is_set(self, position: Vec2) -> bool:
+        return bool(self._bits >> self._index(position) & 1)
+
+    def set(self, position: Vec2, value: bool = True) -> None:
+        bit = 1 << self._index(position)
+        self._bits = self._bits | bit if value else self._bits & ~bit
+
+    def toggle(self, position: Vec2) -> None:
+        self._bits ^= 1 << self._index(position)
+
+    def clear(self) -> None:
+        self._bits = 0
+
+    def fill(self) -> None:
+        self._bits = self._full()
+
+    def is_empty(self) -> bool:
+        return self._bits == 0
+
+    def count(self) -> int:
+        return self._bits.bit_count()
+
+    def _indices(self) -> Iterator[int]:
+        bits = self._bits
+        while bits:
+            low = bits & -bits
+            yield low.bit_length() - 1
+            bits ^= low
+
+    def positions(self) -> list[Vec2]:
+        """Row-major order: y ascending, then x ascending. [measured]"""
+        w = self._w
+        return [Vec2(i % w, i // w) for i in self._indices()]
+
+    def print(self) -> None:
+        for y in range(self._h):
+            print("".join("#" if self._bits >> (y * self._w + x) & 1 else "." for x in range(self._w)))
+
+    # -- drawing
+    def draw_chebyshev(self, center: Vec2, radius: float) -> None:
+        """Square of half-width floor(radius), clipped to the map. [measured: 1.5 -> 3x3]"""
+        r = int(radius)
+        for y in range(max(0, center.y - r), min(self._h, center.y + r + 1)):
+            for x in range(max(0, center.x - r), min(self._w, center.x + r + 1)):
+                self._bits |= 1 << (y * self._w + x)
+
+    def draw_circle(self, center: Vec2, radius: float) -> None:
+        r = int(radius)
+        for y in range(max(0, center.y - r), min(self._h, center.y + r + 1)):
+            for x in range(max(0, center.x - r), min(self._w, center.x + r + 1)):
+                if (x - center.x) ** 2 + (y - center.y) ** 2 <= radius * radius:
+                    self._bits |= 1 << (y * self._w + x)
+
+    def reachable_tiles(
+        self, origin: Vec2, distance: int, frontier: Bitboard | None = None, scratch: Bitboard | None = None
+    ) -> Bitboard:
+        """8-way flood fill treating this board as walls.
+
+        [measured] includes ``origin``; returns an empty board if ``origin`` is a wall.
+        """
+        out = self._new(0)
+        start = self._index(origin)
+        if self._bits >> start & 1:
+            return out
+        seen = {start}
+        layer = [start]
+        for _ in range(distance):
+            nxt = []
+            for i in layer:
+                for j in _neighbours(i, self._w, self._h):
+                    if j not in seen and not self._bits >> j & 1:
+                        seen.add(j)
+                        nxt.append(j)
+            layer = nxt
+        for i in seen:
+            out._bits |= 1 << i
+        return out
+
+
+def _neighbours(i: int, w: int, h: int) -> Iterator[int]:
+    x, y = i % w, i // w
+    for dx, dy in _DIRECTIONS:
+        nx, ny = x + dx, y + dy
+        if 0 <= nx < w and 0 <= ny < h:
+            yield ny * w + nx
+
+
+# --------------------------------------------------------------------------- DistanceField
+
+
+class DistanceField:
+    """8-way BFS distances. Fresh fields read 0; after a search unvisited tiles read 65535. [measured]"""
+
+    def __init__(self) -> None:
+        world = current_world()
+        self._w, self._h = world.width, world.height
+        self._values = [0] * (self._w * self._h)
+
+    def width(self) -> int:
+        return self._w
+
+    def height(self) -> int:
+        return self._h
+
+    def copy(self) -> DistanceField:
+        out = DistanceField.__new__(DistanceField)
+        out._w, out._h, out._values = self._w, self._h, list(self._values)
+        return out
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, DistanceField) and self._values == other._values
+
+    def _index(self, position: Vec2) -> int:
+        if not (0 <= position.x < self._w and 0 <= position.y < self._h):
+            raise Error(96, "Position is outside the map.")
+        return position.y * self._w + position.x
+
+    def get(self, position: Vec2) -> int:
+        return self._values[self._index(position)]
+
+    def set(self, position: Vec2, value: int) -> None:
+        self._values[self._index(position)] = value
+
+    def compute(self, walls: Bitboard, roots: Bitboard, visited: Bitboard, max_distance: int = UNREACHED - 1) -> None:
+        _check_no_alias(walls, roots, visited)
+        self._search(walls, roots, None, visited, max_distance)
+
+    def compute_to(
+        self,
+        walls: Bitboard,
+        roots: Bitboard,
+        destinations: Bitboard,
+        visited: Bitboard,
+        max_distance: int = UNREACHED - 1,
+    ) -> None:
+        """Search from ``roots`` until *every* destination is visited.
+
+        [measured] Rules copied from the engine:
+        * passing the same Bitboard object twice raises Error;
+        * roots inside ``walls`` are ignored;
+        * ``visited`` is cleared first;
+        * the search finishes whole distance layers, then stops once all
+          destinations are visited (an empty destination set stops after layer 0);
+          unreachable destinations make it explore everything reachable.
+        """
+        _check_no_alias(walls, roots, destinations, visited)
+        self._search(walls, roots, destinations, visited, max_distance)
+
+    def _search(
+        self, walls: Bitboard, roots: Bitboard, destinations: Bitboard | None, visited: Bitboard, max_distance: int
+    ) -> None:
+        w, h = self._w, self._h
+        values = self._values
+        for i in range(len(values)):
+            values[i] = UNREACHED
+        visited.clear()
+        wall_bits = walls._bits
+        dest_bits = destinations._bits if destinations is not None else None
+        layer = [i for i in roots._indices() if not wall_bits >> i & 1]
+        seen_bits = 0
+        for i in layer:
+            values[i] = 0
+            seen_bits |= 1 << i
+        distance = 0
+        while layer:
+            if dest_bits is not None and dest_bits & ~seen_bits == 0:
+                break
+            if distance >= max_distance:
+                break
+            distance += 1
+            nxt = []
+            for i in layer:
+                for j in _neighbours(i, w, h):
+                    if not (seen_bits >> j & 1) and not (wall_bits >> j & 1):
+                        seen_bits |= 1 << j
+                        values[j] = distance
+                        nxt.append(j)
+            layer = nxt
+        visited._bits = seen_bits
+
+
+def _check_no_alias(*boards: Bitboard) -> None:
+    ids = [id(b) for b in boards]
+    if len(set(ids)) != len(ids):
+        raise Error(90, "Invalid metadata, alignment, overlap or argument.")  # [measured]
+
+
+# --------------------------------------------------------------------------- enums
+
+
+class Team:
+    """Relative team. At runtime the real SDK uses plain ints too."""
+
+    ALLY = 0
+    ENEMY = 1
+
+    @staticmethod
+    def opponent(team: int) -> int:
+        return 1 - team
+
+
+_ITEM_NAMES = (
+    "POWER_SHARD_OF_STRENGTH",
+    "POWER_SHARD_OF_FOCUS",
+    "POWER_SHARD_OF_HEALTH",
+)
+ITEM_COSTS = {0: 30, 1: 30, 2: 30}  # [measured] strength shard = 30; others assumed equal
+
+
+class ItemType(int):
+    POWER_SHARD_OF_STRENGTH: ItemType
+    POWER_SHARD_OF_FOCUS: ItemType
+    POWER_SHARD_OF_HEALTH: ItemType
+
+    def __repr__(self) -> str:
+        return f"ItemType.{_ITEM_NAMES[self]}"
+
+    @property
+    def name(self) -> str:
+        return _ITEM_NAMES[self]
+
+    def cost(self) -> int:
+        return ITEM_COSTS[int(self)]
+
+
+for _i, _n in enumerate(_ITEM_NAMES):
+    setattr(ItemType, _n, ItemType(_i))
+
+
+# --------------------------------------------------------------------------- shared memory
+
+
+class SharedMemoryBuffer:
+    """8 team bytes. [measured] index outside 0..7 -> IndexError; value outside 0..255 -> ValueError."""
+
+    @staticmethod
+    def size() -> int:
+        return SHARED_MEMORY_SIZE
+
+    def __len__(self) -> int:
+        return SHARED_MEMORY_SIZE
+
+    def __getitem__(self, offset: int) -> int:
+        if offset < 0 or offset >= SHARED_MEMORY_SIZE:
+            raise IndexError("shared memory access outside buffer")
+        return current_world().shared[offset]
+
+    def __setitem__(self, offset: int, value: int) -> None:
+        if offset < 0 or offset >= SHARED_MEMORY_SIZE:
+            raise IndexError("shared memory access outside buffer")
+        if not 0 <= value <= 255:
+            raise ValueError("byte must be in range(0, 256)")
+        current_world().shared[offset] = value
+
+    def write(self, offset: int, data: Union[bytes, bytearray, memoryview]) -> None:
+        data = bytes(data)
+        _check_shared_range(offset, len(data))
+        current_world().shared[offset : offset + len(data)] = data
+
+    def read(self, offset: int, out: Union[bytearray, memoryview]) -> None:
+        n = memoryview(out).nbytes
+        _check_shared_range(offset, n)
+        out[:] = current_world().shared[offset : offset + n]
+
+
+def _check_shared_range(offset: int, length: int) -> None:
+    if offset < 0 or offset > SHARED_MEMORY_SIZE or length > SHARED_MEMORY_SIZE - offset:
+        raise IndexError("shared memory access outside buffer")
+
+
+class DraftMemoryBuffer:
+    def submit(self, data: Union[bytes, bytearray, memoryview]) -> None:
+        current_world().draft_memory = bytes(data)
+
+    def __bytes__(self) -> bytes:
+        return current_world().draft_memory
+
+    def __len__(self) -> int:
+        return len(current_world().draft_memory)
+
+    def __getitem__(self, offset: int) -> int:
+        return current_world().draft_memory[offset]
+
+    def is_empty(self) -> bool:
+        return not current_world().draft_memory
+
+
+# --------------------------------------------------------------------------- units
+
+
+@dataclass
+class ChampionStats:
+    base_move_speed: int = 1
+
+
+class Unit:
+    """Shared visibility rules: live stats need vision. [measured]"""
+
+    _world: World
+    id: int
+    pos: Vec2
+    hp: float
+    max_hp: float
+    strength_value: float
+    range_value: int
+
+    def __index__(self) -> int:
+        return self.id
+
+    def __int__(self) -> int:
+        return self.id
+
+    def _alive(self) -> bool:
+        raise NotImplementedError
+
+    def is_visible(self) -> bool:
+        world = self._world
+        if world.me_id is not None and self is world.me_champion():
+            return True
+        return self._alive() and world.visible_tiles().is_set(self.pos)
+
+    def _require_visible(self) -> None:
+        if not self.is_visible():
+            raise Error(97, NOT_IN_VISION)
+
+    def position(self) -> Vec2:
+        self._require_visible()
+        return self.pos
+
+    def health(self) -> float:
+        self._require_visible()
+        return self.hp
+
+    def max_health(self) -> float:
+        self._require_visible()
+        return self.max_hp
+
+    def strength(self) -> float:
+        self._require_visible()
+        return self.strength_value
+
+    def attack_range(self) -> int:
+        self._require_visible()
+        return self.range_value
+
+    def attack_tiles(self) -> Bitboard:
+        """Chebyshev square of the attack range (engine also removes some tiles; good enough here)."""
+        tiles = Bitboard()
+        tiles.draw_chebyshev(self.position(), self.range_value)
+        return tiles
+
+
+class Champion(Unit):
+    def __init__(self, world: World, cid: int, team: int, pos: Vec2, **kw: object) -> None:
+        self._world = world
+        self.id = cid
+        self.team_value = team
+        self.pos = pos
+        self.hp = float(kw.pop("hp", 100))  # type: ignore[arg-type]
+        self.max_hp = float(kw.pop("max_hp", self.hp))  # type: ignore[arg-type]
+        self.strength_value = float(kw.pop("strength", 10))  # type: ignore[arg-type]
+        self.range_value = int(kw.pop("attack_range", 1))  # type: ignore[arg-type]
+        self.move_speed = int(kw.pop("move_speed", 1))  # type: ignore[arg-type]
+        self.alive = bool(kw.pop("alive", True))
+        self.gems = int(kw.pop("gems", 0))  # type: ignore[arg-type]
+        self.gold = int(kw.pop("gold", 0))  # type: ignore[arg-type]
+        self.submitting = bool(kw.pop("submitting", False))
+        self.stunned = bool(kw.pop("stunned", False))
+        self.items: dict[int, int] = {}
+        self.moved = False
+        self.attacked = False
+        if kw:
+            raise TypeError(f"unknown champion options: {sorted(kw)}")
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Champion) and self.id == other.id
+
+    def __hash__(self) -> int:
+        return hash(("champion", self.id))
+
+    def __repr__(self) -> str:
+        side = "ally" if self.team_value == Team.ALLY else "enemy"
+        return f"Champion({self.id}, {side}, {self.pos})"
+
+    def _alive(self) -> bool:
+        return self.alive
+
+    def _require_self(self) -> None:
+        if self._world.me_id != self.id:
+            raise Error(112, "Only your own champion can do this.")
+
+    # readable without vision [measured]
+    def team(self) -> int:
+        return self.team_value
+
+    def is_ally(self) -> bool:
+        return self.team_value == Team.ALLY
+
+    def is_enemy(self) -> bool:
+        return self.team_value == Team.ENEMY
+
+    def is_alive(self) -> bool:
+        return self.alive
+
+    # own-champion state
+    def base_stats(self) -> ChampionStats:
+        return ChampionStats(base_move_speed=self.move_speed)
+
+    def can_move(self) -> bool:
+        self._require_self()
+        return self.alive and not self.moved and not self.submitting and not self.stunned
+
+    def can_attack(self) -> bool:
+        self._require_self()
+        return self.alive and not self.attacked and not self.submitting and not self.stunned
+
+    def is_submitting_gems(self) -> bool:
+        return self.submitting
+
+    def gem_count(self) -> int:
+        self._require_self()
+        return self.gems
+
+    def gold_count(self) -> int:
+        self._require_self()
+        return self.gold
+
+    def item_count(self) -> list[int]:
+        self._require_self()
+        return [self.items.get(i, 0) for i in range(len(_ITEM_NAMES))]
+
+    # actions
+    def move_absolute(self, destination: Vec2) -> bool:
+        self._require_self()
+        world = self._world
+        if not self.can_move():
+            raise Error(21, "Champion cannot move.")
+        if not world.in_bounds(destination):
+            raise Error(22, "Destination is outside the map.")
+        blocked = world.blocked_for_me()
+        if blocked.is_set(destination):
+            raise Error(22, "Known occupied destination.")  # [measured]
+        if not blocked.reachable_tiles(self.pos, self.move_speed).is_set(destination):
+            raise Error(38, "Destination is unreachable within movement range.")  # [measured]
+        world.actions.append(("move", self.id, self.pos, destination))
+        self.pos = destination
+        self.moved = True
+        return True
+
+    def move(self, delta: Vec2) -> bool:
+        return self.move_absolute(self.position() + delta)
+
+    def move_towards(self, target: Vec2) -> bool:
+        """Straight port of the SDK's Python implementation."""
+        self._require_self()
+        origin = self.position()
+        if origin == target or not self.can_move():
+            return False
+        blocked = self._world.blocked_for_me()
+        blocked.set(origin, False)
+        blocked.set(target, False)
+        roots = Bitboard()
+        roots.set(target)
+        destinations = Bitboard()
+        destinations.set(origin)
+        distances = DistanceField()
+        distances.compute_to(blocked, roots, destinations, Bitboard())
+        reachable = blocked.reachable_tiles(origin, self.move_speed).positions()
+        best = min(reachable, key=distances.get, default=origin)
+        if distances.get(best) >= distances.get(origin):
+            return False
+        return self.move_absolute(best)
+
+    def attack(self, target: Unit) -> None:
+        self._require_self()
+        world = self._world
+        if not self.can_attack():
+            raise Error(40, "Champion cannot attack.")
+        if not target.is_visible():
+            raise Error(97, NOT_IN_VISION)
+        if not self.attack_tiles().is_set(target.pos):
+            raise Error(43, "Target is out of range.")
+        if isinstance(target, Champion) and target.team_value == Team.ALLY:
+            raise Error(42, "Bad attack target.")
+        world.actions.append(("attack", self.id, int(target)))
+        self.attacked = True
+        target.hp -= self.strength_value
+        if target.hp <= 0:
+            target.hp = 0
+            world.kill(target)
+
+    def submit_gems(self, altar: Vec2) -> None:
+        self._require_self()
+        world = self._world
+        if self.gems < 1:
+            raise Error(46, "No gems to submit.")  # [measured]
+        if self.submitting:
+            raise Error(35, "Already submitting gems.")
+        if not world.altars.is_set(altar):
+            raise Error(47, "Not an altar.")
+        if self.pos.chebyshev_distance(altar) > 1:
+            raise Error(48, "Altar is out of range.")
+        world.actions.append(("submit", self.id, altar))
+        self.submitting = True
+
+    def can_buy(self, item: ItemType, count: int = 1) -> bool:
+        self._require_self()
+        on_spawn = self._world.spawns[Team.ALLY].is_set(self.pos) or not self.alive
+        return count > 0 and on_spawn and self.gold >= item.cost() * count
+
+    def buy(self, item: ItemType, count: int = 1) -> None:
+        if not self.can_buy(item, count):
+            raise Error(52, "Cannot buy item.")
+        self.gold -= item.cost() * count
+        self.items[int(item)] = self.items.get(int(item), 0) + count
+        self._world.actions.append(("buy", self.id, int(item), count))
+
+
+class Camp(Unit):
+    def __init__(self, world: World, cid: int, pos: Vec2, hp: float, group: CampGroup) -> None:
+        self._world = world
+        self.id = cid
+        self.pos = pos
+        self.spawn = pos
+        self.hp = self.max_hp = float(hp)
+        self.strength_value = 5.0
+        self.range_value = 1
+        self.alive = True
+        self.group = group
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Camp) and self.id == other.id
+
+    def __hash__(self) -> int:
+        return hash(("camp", self.id))
+
+    def __repr__(self) -> str:
+        return f"Camp({self.id}, {self.pos}, hp={self.hp})"
+
+    def _alive(self) -> bool:
+        return self.alive
+
+    def is_alive(self) -> bool:
+        return self.alive
+
+    def is_dead(self) -> bool:
+        return not self.alive
+
+    def spawn_position(self) -> Vec2:
+        return self.spawn
+
+    def camp_group(self) -> CampGroup:
+        return self.group
+
+
+# camp group states (mirrors cambc.game_map)
+class CampGroupAlive:
+    def __repr__(self) -> str:
+        return "CampGroupAlive()"
+
+
+class CampGroupRewardAvailable:
+    def __repr__(self) -> str:
+        return "CampGroupRewardAvailable()"
+
+
+@dataclass
+class CampGroupRespawning:
+    timer: int
+
+
+class CampGroup:
+    def __init__(self, world: World, gid: int) -> None:
+        self._world = world
+        self.id = gid
+        self._camps: list[Camp] = []
+        self._mask: Bitboard | None = None
+        self.state_value: Union[CampGroupAlive, CampGroupRewardAvailable, CampGroupRespawning] = CampGroupAlive()
+        self.gold = 10
+        self.gems = 10
+        self.respawn = 50
+
+    def __index__(self) -> int:
+        return self.id
+
+    def __repr__(self) -> str:
+        return f"CampGroup({self.id}, {self.state_value})"
+
+    def camps(self) -> tuple[Camp, ...]:
+        return tuple(self._camps)
+
+    def __iter__(self) -> Iterator[Camp]:
+        return iter(self._camps)
+
+    def __len__(self) -> int:
+        return len(self._camps)
+
+    def gold_value(self) -> int:
+        return self.gold
+
+    def gem_value(self) -> int:
+        return self.gems
+
+    def max_respawn_timer(self) -> int:
+        return self.respawn
+
+    def spawn_tiles(self) -> Bitboard:
+        """[measured] cached: returns the same object every call. copy() before mutating."""
+        if self._mask is None:
+            self._mask = Bitboard.from_positions(c.spawn for c in self._camps)
+        return self._mask
+
+    def state(self) -> Union[CampGroupAlive, CampGroupRewardAvailable, CampGroupRespawning]:
+        vision = self._world.visible_tiles()
+        if not any(vision.is_set(c.spawn) for c in self._camps):
+            raise Error(97, "camp group is not in vision")  # [measured]
+        return self.state_value
+
+    def set_respawning(self, timer: int) -> None:
+        """Test helper: clear the group's camps and start a respawn timer."""
+        for camp in self._camps:
+            camp.alive = False
+        self.state_value = CampGroupRespawning(timer)
+
+
+# --------------------------------------------------------------------------- world
+
+
+@dataclass
+class World:
+    """Everything the fake engine knows. One fresh World per test.
+
+    Terrain boards are cached objects, exactly like the engine [measured]: if bot
+    code mutates ``game_map.walls()`` in place, the world changes and tests notice.
+    """
+
+    width: int = 20
+    height: int = 20
+    round: int = 1
+    vision_radius: int = 4
+    vision_override: Bitboard | None = None
+    me_id: int | None = None
+    turn_limit: int | None = None
+    turns_ended: int = 0
+    actions: list[tuple] = field(default_factory=list)
+    shared: bytearray = field(default_factory=lambda: bytearray(SHARED_MEMORY_SIZE))
+    draft_memory: bytes = b""
+    draft_picks: dict[int, list[int]] = field(default_factory=lambda: {0: [], 1: []})
+    printed: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        set_current_world(self)
+        self.walls = Bitboard()
+        self.holes = Bitboard()
+        self.bushes = Bitboard()
+        self.altars = Bitboard()
+        self.teleports = Bitboard()
+        self.spawns = [Bitboard(), Bitboard()]
+        self.champions: list[Champion] = []
+        self.groups: list[CampGroup] = []
+        self._next_camp_id = 1000
+
+    # ---- construction helpers
+    @classmethod
+    def from_ascii(cls, art: str, **kw: object) -> World:
+        """Build terrain from a picture. Row 0 of the text is y = 0; spaces are ignored.
+
+        ``.`` floor  ``#`` wall  ``o`` hole  ``A`` altar  ``S`` ally spawn  ``E`` enemy spawn
+        ``M`` me (an ally champion, made the acting champion)
+        """
+        rows = [line.replace(" ", "") for line in art.strip("\n").splitlines() if line.strip()]
+        world = cls(width=len(rows[0]), height=len(rows), **kw)  # type: ignore[arg-type]
+        me_at: Vec2 | None = None
+        for y, row in enumerate(rows):
+            if len(row) != world.width:
+                raise ValueError(f"row {y} has width {len(row)}, expected {world.width}")
+            for x, ch in enumerate(row):
+                p = Vec2(x, y)
+                if ch == "#":
+                    world.walls.set(p)
+                elif ch == "o":
+                    world.holes.set(p)
+                elif ch == "A":
+                    world.altars.set(p)
+                elif ch == "S":
+                    world.spawns[Team.ALLY].set(p)
+                elif ch == "E":
+                    world.spawns[Team.ENEMY].set(p)
+                elif ch == "M":
+                    me_at = p
+                elif ch != ".":
+                    raise ValueError(f"unknown map character {ch!r}")
+        if me_at is not None:
+            world.act_as(world.add_ally(me_at))
+        return world
+
+    def add_champion(self, pos: Union[Vec2, tuple[int, int]], team: int = Team.ALLY, cid: int | None = None, **kw: object) -> Champion:
+        pos = pos if isinstance(pos, Vec2) else Vec2(*pos)
+        if cid is None:
+            same = [c.id for c in self.champions if c.team_value == team]
+            base = 0 if team == Team.ALLY else 100
+            cid = max(same, default=base - 1) + 1
+        if any(c.id == cid for c in self.champions):
+            raise ValueError(f"champion id {cid} already used")
+        champ = Champion(self, cid, team, pos, **kw)
+        self.champions.append(champ)
+        self.champions.sort(key=int)
+        return champ
+
+    def add_ally(self, pos: Union[Vec2, tuple[int, int]], **kw: object) -> Champion:
+        return self.add_champion(pos, Team.ALLY, **kw)
+
+    def add_enemy(self, pos: Union[Vec2, tuple[int, int]], **kw: object) -> Champion:
+        return self.add_champion(pos, Team.ENEMY, **kw)
+
+    def add_camp_group(self, positions: Iterable[Union[Vec2, tuple[int, int]]], hp: float = 50) -> CampGroup:
+        group = CampGroup(self, len(self.groups))
+        for p in positions:
+            p = p if isinstance(p, Vec2) else Vec2(*p)
+            group._camps.append(Camp(self, self._next_camp_id, p, hp, group))
+            self._next_camp_id += 1
+        self.groups.append(group)
+        return group
+
+    def act_as(self, champion: Champion) -> Champion:
+        """Make ``champion`` the bot's own champion and start a fresh turn for it."""
+        self.me_id = champion.id
+        champion.moved = False
+        champion.attacked = False
+        return champion
+
+    def start_draft(self) -> None:
+        self.me_id = None
+
+    # ---- queries used by the API modules
+    def in_bounds(self, p: Vec2) -> bool:
+        return 0 <= p.x < self.width and 0 <= p.y < self.height
+
+    def me_champion(self) -> Champion:
+        for c in self.champions:
+            if c.id == self.me_id:
+                return c
+        raise ValueError("there is no champion during the draft")
+
+    def camps(self) -> list[Camp]:
+        return [camp for g in self.groups for camp in g._camps]
+
+    def visible_tiles(self) -> Bitboard:
+        if self.vision_override is not None:
+            return self.vision_override.copy()
+        tiles = Bitboard()
+        if self.me_id is not None:
+            tiles.draw_chebyshev(self.me_champion().pos, self.vision_radius)
+        return tiles
+
+    def visible_champions(self, team: int | None = None) -> list[Champion]:
+        vis = self.visible_tiles()
+        me = self.me_champion() if self.me_id is not None else None
+        out = [
+            c
+            for c in self.champions
+            if c.alive and (c is me or vis.is_set(c.pos)) and (team is None or c.team_value == team)
+        ]
+        return sorted(out, key=lambda c: (c.pos.y, c.pos.x))  # engine returns tile (row-major) order
+
+    def visible_camps(self) -> list[Camp]:
+        vis = self.visible_tiles()
+        out = [c for c in self.camps() if c.alive and vis.is_set(c.pos)]
+        return sorted(out, key=lambda c: (c.pos.y, c.pos.x))
+
+    def blocked_for_me(self) -> Bitboard:
+        """What the engine treats as known-blocked for movement (own tile excluded)."""
+        blocked = self.walls | self.holes | self.altars | self.spawns[Team.ENEMY] | self.teleports
+        for c in self.visible_champions():
+            blocked.set(c.pos)
+        for camp in self.visible_camps():
+            blocked.set(camp.pos)
+        if self.me_id is not None:
+            blocked.set(self.me_champion().pos, False)
+        return blocked
+
+    def kill(self, unit: Unit) -> None:
+        if isinstance(unit, (Champion, Camp)):
+            unit.alive = False
+        self.actions.append(("kill", int(unit)))
+
+    # ---- assertions helpers
+    def moves(self) -> list[tuple[int, Vec2, Vec2]]:
+        return [(a[1], a[2], a[3]) for a in self.actions if a[0] == "move"]
+
+    def attacks(self) -> list[tuple[int, int]]:
+        return [(a[1], a[2]) for a in self.actions if a[0] == "attack"]
+
+    def submits(self) -> list[tuple[int, Vec2]]:
+        return [(a[1], a[2]) for a in self.actions if a[0] == "submit"]
+
+
+_current: World | None = None
+
+
+def current_world() -> World:
+    if _current is None:
+        raise RuntimeError("no fake World is active; use the `world` fixture or World(...)")
+    return _current
+
+
+def set_current_world(world: World) -> None:
+    global _current
+    _current = world
+
+
+# --------------------------------------------------------------------------- module-level API
+
+
+shared_memory = SharedMemoryBuffer()
+draft_memory = DraftMemoryBuffer()
+
+
+def me() -> Champion:
+    return current_world().me_champion()
+
+
+def is_draft() -> bool:
+    return current_world().me_id is None
+
+
+def champions(team: int | None = None) -> list[Champion]:
+    """All champions of a team, including those outside vision (id order)."""
+    world = current_world()
+    allies = [c for c in world.champions if c.team_value == Team.ALLY]
+    enemies = [c for c in world.champions if c.team_value == Team.ENEMY]
+    if team is None:
+        return allies + enemies
+    return allies if team == Team.ALLY else enemies
+
+
+def round_number() -> int:
+    return current_world().round
+
+
+def end_turn() -> None:
+    world = current_world()
+    world.turns_ended += 1
+    if world.turn_limit is not None and world.turns_ended >= world.turn_limit:
+        raise StopSimulation
+
+
+def fuel_remaining() -> int:
+    return 1_000_000
+
+
+def global_submitted_gems(team: int) -> int:
+    return 0
+
+
+def resign() -> None:
+    raise StopSimulation

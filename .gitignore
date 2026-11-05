@@ -6,3 +6,13 @@ bots/*/build/
 bots/*/target/
 .venv
 .vscode
+
+# Python / test tooling
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+probe_out*/

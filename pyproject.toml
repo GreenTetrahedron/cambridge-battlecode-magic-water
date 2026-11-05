@@ -1,0 +1,49 @@
+# Dev tooling only. The bots themselves are built by `cambc` from bots/<name>/src.
+
+[tool.pytest.ini_options]
+testpaths = ["bots/nautilus/tests"]
+addopts = ["-ra", "--strict-markers"]
+markers = [
+    "engine: needs the real cambc engine (skipped unless pytest is run with --engine)",
+]
+xfail_strict = true
+
+# From the repo root:  .venv/bin/python -m pytest --cov --cov-report=term-missing
+[tool.coverage.run]
+branch = true
+source = ["bots/nautilus/src"]
+omit = ["*/tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["sdk", ".venv", "bots/nautilus/tests/contract/probe_bot", "bots/CB", "bots/first-bot", "bots/vicsert", "bots/learning-api-bot"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+# The bot uses Optional[...] throughout (and annotations are never evaluated in the sandbox).
+ignore = ["UP045"]
+
+[tool.ruff.lint.isort]
+# `cambc` is grouped with the bot modules (it is a local fake under tests), matching the existing style.
+known-first-party = ["bot", "draft", "randomness", "helpers", "cambc"]
+
+[tool.ruff.lint.per-file-ignores]
+# The fake mirrors the engine API, so it shadows builtins and keeps engine-style signatures.
+"bots/nautilus/tests/fakes/**" = ["A", "B", "E501", "UP007"]
+"bots/nautilus/tests/conftest.py" = ["E402"]
+
+[tool.pyright]
+include = ["bots/nautilus/src", "bots/nautilus/tests"]
+extraPaths = ["bots/nautilus/src", "bots/nautilus/tests", "bots/nautilus/tests/fakes"]
+exclude = ["bots/nautilus/tests/contract/probe_bot", "**/__pycache__"]
+pythonVersion = "3.13"
+typeCheckingMode = "basic"

@@ -1,0 +1,6 @@
+# Host-side dev tools for testing bots/nautilus (never shipped to the engine).
+pytest>=9.2
+pytest-cov>=7.1
+hypothesis>=6.170
+ruff>=0.17
+pyright
