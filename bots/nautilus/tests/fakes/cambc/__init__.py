@@ -9,7 +9,9 @@ from cambc import draft, game_map, vision
 from cambc._fake import (
     Bitboard,
     Camp,
+    CampType,
     Champion,
+    ChampionDraft,
     ChampionStats,
     DistanceField,
     DraftMemoryBuffer,
@@ -35,7 +37,8 @@ from cambc._fake import (
 )
 
 __all__ = [
-    "Bitboard", "Camp", "Champion", "ChampionStats", "DistanceField", "DraftMemoryBuffer", "Error",
+    "Bitboard", "Camp", "CampType", "Champion", "ChampionDraft", "ChampionStats", "DistanceField",
+    "DraftMemoryBuffer", "Error",
     "ItemType", "SharedMemoryBuffer", "StopSimulation", "Team", "Unit", "Vec2", "World", "champions",
     "current_world", "draft", "draft_memory", "end_turn", "fuel_remaining", "game_map",
     "global_submitted_gems", "is_draft", "me", "resign", "round_number", "shared_memory", "vision",

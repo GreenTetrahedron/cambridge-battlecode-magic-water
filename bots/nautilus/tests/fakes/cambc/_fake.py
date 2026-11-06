@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from enum import IntEnum
 from typing import Union
 
 UNREACHED = 65535  # [measured] DistanceField value for unvisited tiles and walls
@@ -406,6 +407,34 @@ class Team:
         return 1 - team
 
 
+class ChampionDraft(IntEnum):
+    """Draft pick ids, copied from the SDK."""
+
+    RYTH = 0
+    VESPER_VALE = 1
+    VENDETTA = 2
+    CASSI_AND_ISSAC = 3
+    STELLAR = 4
+    PRISM = 5
+    MARCELLA = 6
+    WILLOW = 7
+    REN = 8
+    VARG = 9
+    TAVI = 10
+    HEART_OF_RUIN = 11
+
+
+class CampType(IntEnum):
+    """Neutral camp types, copied from the SDK."""
+
+    WOLF = 0
+    ELK = 1
+    GEM_CLUSTER = 2
+    GOLD_CLUSTER = 3
+    MONOLITH = 4
+    GOLEM = 5
+
+
 _ITEM_NAMES = (
     "POWER_SHARD_OF_STRENGTH",
     "POWER_SHARD_OF_FOCUS",
@@ -572,6 +601,7 @@ class Champion(Unit):
         self.gems = int(kw.pop("gems", 0))  # type: ignore[arg-type]
         self.gold = int(kw.pop("gold", 0))  # type: ignore[arg-type]
         self.submitting = bool(kw.pop("submitting", False))
+        self.recalling = bool(kw.pop("recalling", False))
         self.stunned = bool(kw.pop("stunned", False))
         self.items: dict[int, int] = {}
         self.moved = False
@@ -615,14 +645,17 @@ class Champion(Unit):
 
     def can_move(self) -> bool:
         self._require_self()
-        return self.alive and not self.moved and not self.submitting and not self.stunned
+        return self.alive and not self.moved and not self.submitting and not self.recalling and not self.stunned
 
     def can_attack(self) -> bool:
         self._require_self()
-        return self.alive and not self.attacked and not self.submitting and not self.stunned
+        return self.alive and not self.attacked and not self.submitting and not self.recalling and not self.stunned
 
     def is_submitting_gems(self) -> bool:
         return self.submitting
+
+    def is_recalling(self) -> bool:
+        return self.recalling
 
     def gem_count(self) -> int:
         self._require_self()
@@ -691,6 +724,9 @@ class Champion(Unit):
             raise Error(42, "Bad attack target.")
         world.actions.append(("attack", self.id, int(target)))
         self.attacked = True
+        if isinstance(target, Camp):
+            for camp in target.group._camps:  # damage wakes the whole group
+                camp.awake = True
         target.hp -= self.strength_value
         if target.hp <= 0:
             target.hp = 0
@@ -710,6 +746,13 @@ class Champion(Unit):
         world.actions.append(("submit", self.id, altar))
         self.submitting = True
 
+    def recall(self) -> None:
+        self._require_self()
+        if self.recalling or self.submitting or self.stunned or not self.alive:
+            raise Error(44, "Cannot start a recall channel.")
+        self._world.actions.append(("recall", self.id))
+        self.recalling = True
+
     def can_buy(self, item: ItemType, count: int = 1) -> bool:
         self._require_self()
         on_spawn = self._world.spawns[Team.ALLY].is_set(self.pos) or not self.alive
@@ -724,8 +767,11 @@ class Champion(Unit):
 
 
 class Camp(Unit):
-    def __init__(self, world: World, cid: int, pos: Vec2, hp: float, group: CampGroup) -> None:
+    def __init__(
+        self, world: World, cid: int, pos: Vec2, hp: float, group: CampGroup, kind: CampType = CampType.WOLF
+    ) -> None:
         self._world = world
+        self.kind_value = CampType(kind)
         self.id = cid
         self.pos = pos
         self.spawn = pos
@@ -733,6 +779,7 @@ class Camp(Unit):
         self.strength_value = 5.0
         self.range_value = 1
         self.alive = True
+        self.awake = False  # test knob: camps wake when hit
         self.group = group
 
     def __eq__(self, other: object) -> bool:
@@ -758,6 +805,9 @@ class Camp(Unit):
 
     def camp_group(self) -> CampGroup:
         return self.group
+
+    def kind(self) -> CampType:
+        return self.kind_value
 
 
 # camp group states (mirrors cambc.game_map)
@@ -821,6 +871,8 @@ class CampGroup:
         vision = self._world.visible_tiles()
         if not any(vision.is_set(c.spawn) for c in self._camps):
             raise Error(97, "camp group is not in vision")  # [measured]
+        if isinstance(self.state_value, CampGroupAlive) and not any(c.alive for c in self._camps):
+            return CampGroupRewardAvailable()  # every camp dead: reward waits to be captured
         return self.state_value
 
     def set_respawning(self, timer: int) -> None:
@@ -828,6 +880,12 @@ class CampGroup:
         for camp in self._camps:
             camp.alive = False
         self.state_value = CampGroupRespawning(timer)
+
+    def set_reward_available(self) -> None:
+        """Test helper: every camp defeated, reward not yet captured."""
+        for camp in self._camps:
+            camp.alive = False
+        self.state_value = CampGroupRewardAvailable()
 
 
 # --------------------------------------------------------------------------- world
@@ -853,6 +911,7 @@ class World:
     shared: bytearray = field(default_factory=lambda: bytearray(SHARED_MEMORY_SIZE))
     draft_memory: bytes = b""
     draft_picks: dict[int, list[int]] = field(default_factory=lambda: {0: [], 1: []})
+    team_size: int = 5
     printed: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -920,11 +979,13 @@ class World:
     def add_enemy(self, pos: Union[Vec2, tuple[int, int]], **kw: object) -> Champion:
         return self.add_champion(pos, Team.ENEMY, **kw)
 
-    def add_camp_group(self, positions: Iterable[Union[Vec2, tuple[int, int]]], hp: float = 50) -> CampGroup:
+    def add_camp_group(
+        self, positions: Iterable[Union[Vec2, tuple[int, int]]], hp: float = 50, kind: CampType = CampType.WOLF
+    ) -> CampGroup:
         group = CampGroup(self, len(self.groups))
         for p in positions:
             p = p if isinstance(p, Vec2) else Vec2(*p)
-            group._camps.append(Camp(self, self._next_camp_id, p, hp, group))
+            group._camps.append(Camp(self, self._next_camp_id, p, hp, group, kind))
             self._next_camp_id += 1
         self.groups.append(group)
         return group
@@ -1000,6 +1061,9 @@ class World:
 
     def submits(self) -> list[tuple[int, Vec2]]:
         return [(a[1], a[2]) for a in self.actions if a[0] == "submit"]
+
+    def recalls(self) -> list[int]:
+        return [a[1] for a in self.actions if a[0] == "recall"]
 
 
 _current: World | None = None

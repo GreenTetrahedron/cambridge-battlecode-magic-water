@@ -12,6 +12,9 @@ The full Python bot API is in `BotAPIPython.md` (~170 KB, so it is not auto-load
 Search or read the relevant section before writing or changing bot code. Don't guess
 method names or signatures.
 
+The strategy we are going to use is in `mite-analysis.md`.
+Read the relevant sections to guide you in what the overall goal of the strategy we are going to use is
+
 ## Layout
 
 - `bots/nautilus/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,

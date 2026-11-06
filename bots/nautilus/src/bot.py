@@ -26,10 +26,14 @@ VISIBLE_ALTAR_THRESHOLD: int = 5       # carrying this many and an altar is in v
 
 SM_LEADER_X: int = 0      # shared-memory byte offsets, see layout above
 SM_LEADER_Y: int = 1
+SM_LEADER_AWAY: int = 2   # round stamp while the leader is retreating / recalling / healing, else 0
 SM_STAMP: int = 7
 LEASH_RADIUS: int = 4     # follower further than this from the leader drops everything and regroups
 FOLLOW_RADIUS: int = 2    # idle followers settle this close to the leader
 STALE_ROUNDS: int = 2     # leader data older than this many rounds is ignored
+
+RECALL_HEALTH_FRACTION: float = 0.3   # below this share of max health: go home and heal
+THREAT_RADIUS: int = 5                # awake camps this close can hit us (Monolith range is 5)
 
 
 def distance(a: Vec2, b: Vec2) -> int:
@@ -54,9 +58,11 @@ def blocked_tiles() -> Bitboard:
     return blocked
 
 
-def move_towards_closest(goals: Bitboard) -> bool:
+def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None) -> bool:
     """Take one step towards the nearest set tile in ``goals``.
 
+    ``avoid``: extra tiles treated as walls (e.g. camp spawn tiles waiting to respawn, which we
+    must not step on). Our own tile is never avoided, so we can always step off it.
     Returns True if we actually moved. ``goals`` is masked in place.
     """
     me: Champion = cambc.me()
@@ -68,10 +74,14 @@ def move_towards_closest(goals: Bitboard) -> bool:
 
     # Only free goals or occupied camp tiles can seed the field.
     blocked: Bitboard = blocked_tiles()
+    if avoid is not None:
+        blocked |= avoid
+        blocked.set(origin, False)
     goals &= (~blocked | cambc.vision.camp_tiles())
     if goals.is_empty():
         return False
-    if goals.count() == 1 and not blocked.is_set(goals.positions()[0]):
+    # The SDK's move_towards knows nothing about ``avoid``, so only shortcut without it.
+    if avoid is None and goals.count() == 1 and not blocked.is_set(goals.positions()[0]):
         return me.move_towards(goals.positions()[0])
 
     # Expand from the goals until our current tile is reached.
@@ -151,14 +161,36 @@ def write_leader_position(position: Vec2) -> None:
     cambc.shared_memory[SM_STAMP] = round_stamp(cambc.round_number())
 
 
+def is_fresh_stamp(stamp: int) -> bool:
+    """True if ``stamp`` was written within the last STALE_ROUNDS rounds."""
+    now: int = cambc.round_number()
+    return stamp != 0 and any(stamp == round_stamp(now - age) for age in range(STALE_ROUNDS + 1))
+
+
 def read_leader_position() -> Optional[Vec2]:
     """Leader tile from shared memory, or None if it was never written or is stale."""
     memory = cambc.shared_memory  # a cambc.SharedMemoryBuffer: index for bytes, read/write for slices
-    stamp: int = memory[SM_STAMP]
-    now: int = cambc.round_number()
-    if stamp == 0 or all(stamp != round_stamp(now - age) for age in range(STALE_ROUNDS + 1)):
+    if not is_fresh_stamp(memory[SM_STAMP]):
         return None
     return cambc.Vec2(memory[SM_LEADER_X], memory[SM_LEADER_Y])
+
+
+def write_leader_away(away: bool) -> None:
+    """Leader only: tell followers whether we are heading home (so they should not follow)."""
+    cambc.shared_memory[SM_LEADER_AWAY] = round_stamp(cambc.round_number()) if away else 0
+
+
+def leader_is_away() -> bool:
+    """Followers: the leader recently said it is retreating to spawn."""
+    return is_fresh_stamp(cambc.shared_memory[SM_LEADER_AWAY])
+
+
+def is_safe_to_recall() -> bool:
+    """Recall is cancelled by any damage, so only start it with no visible threat nearby."""
+    me: Champion = cambc.me()
+    if get_visible_enemies():
+        return False
+    return (cambc.vision.awake_camp_tiles() & tiles_around(me.position(), THREAT_RADIUS)).is_empty()
 
 
 def get_visible_enemies() -> list[Champion]:
@@ -217,6 +249,8 @@ class Bot:
     camp_layout: Optional[CampLayout]   # filled once by farm_camps, see CampLayout above
     respawn_at: dict[int, int]          # camp group index -> round number it respawns
     focused_altar: Optional[Vec2]       # altar we are heading to / tributing at. None when not depositing
+    retreating: bool                    # this turn we were going home (recall / walk / heal on spawn)
+    respawn_blockers: Bitboard          # last farm scan: spawn tiles of visible respawning groups (keep off)
 
     def __init__(self) -> None:
         # Pick one stat and keep buying it.
@@ -224,6 +258,8 @@ class Bot:
         self.camp_layout = None
         self.respawn_at = {}
         self.focused_altar = None
+        self.retreating = False
+        self.respawn_blockers = cambc.Bitboard()
 
     def play_turn(self) -> None:
         me: Champion = cambc.me()
@@ -239,6 +275,10 @@ class Bot:
             # meaningless, so let the stamp go stale and the next-lowest ID take over.
             if me.is_alive():
                 write_leader_position(me.position())
+                write_leader_away(self.retreating)
+        elif leader_is_away():
+            # The leader is going home to heal: don't drag the whole squad back with it.
+            self.take_turn(None)
         else:
             # Prefer the leader's live position if we can see it; else shared memory.
             anchor: Optional[Vec2] = (leader.position() if leader.is_visible()
@@ -250,11 +290,22 @@ class Bot:
         None means act alone (we are the leader, or leader info is stale).
         """
         me: Champion = cambc.me()
+        self.retreating = False
 
         # A tribute channel blocks actions so just let it finish
         # focused_altar is cleared by deposit() once the bag is empty.
         if me.is_submitting_gems():     # NOTE try to implement some sort of "can I finish this tribute before die?"
             return                      # will allow the bot to decide whether to commit or flee or attack
+
+        # Recall channel: nothing else is allowed. Damage cancels it, and next turn we re-decide.
+        if me.is_recalling():
+            self.retreating = True
+            return
+
+        # Priority 0: low health -> recall (or walk home if recalling would be interrupted)
+        if self.retreat():
+            self.retreating = True
+            return
 
         # Priority 1: enemies in vision attack or chase
         enemies: list[Champion] = get_visible_enemies()
@@ -264,7 +315,7 @@ class Bot:
 
         # Priority 2 (followers only): too far from the leader -> regroup first
         if anchor is not None and distance(me.position(), anchor) > LEASH_RADIUS:
-            if move_towards_closest(tiles_around(anchor, FOLLOW_RADIUS)):
+            if move_towards_closest(tiles_around(anchor, FOLLOW_RADIUS), avoid=self.respawn_blockers):
                 attack_first_in_range(cambc.vision.camps())
             return
 
@@ -278,7 +329,34 @@ class Bot:
 
         # Nothing to do near the leader: tighten up around it
         if anchor is not None and distance(me.position(), anchor) > FOLLOW_RADIUS:
-            move_towards_closest(tiles_around(anchor, FOLLOW_RADIUS))
+            move_towards_closest(tiles_around(anchor, FOLLOW_RADIUS), avoid=self.respawn_blockers)
+
+    def retreat(self) -> bool:
+        """Go home to heal when badly hurt. Returns True if that used our turn.
+
+        - On our spawn and not at full health: stay put (spawn heals us at turn end).
+        - Below RECALL_HEALTH_FRACTION and nothing threatening nearby: start a recall.
+        - Below it but threatened (recall would be cancelled by damage): walk towards spawn.
+        """
+        me: Champion = cambc.me()
+        health: float = me.health()
+        max_health: float = me.max_health()
+        spawn: Bitboard = game_map.spawn_region(Team.ALLY)  # cached board: copy before mutating
+
+        if spawn.is_set(me.position()):
+            return health < max_health
+
+        if health >= max_health * RECALL_HEALTH_FRACTION:
+            return False
+
+        if is_safe_to_recall():
+            me.recall()
+            return True
+
+        # Threatened: break line of fire on foot; melee can still swing at an enemy on the way.
+        move_towards_closest(spawn.copy())
+        attack_first_in_range(get_visible_enemies())
+        return True
 
     def buy_items(self) -> None:
         # Spend only on power shards of the randomly chosen stat.
@@ -316,43 +394,70 @@ class Bot:
             self.camp_layout = spawns, groups
 
         spawns, groups = self.camp_layout
-        goals: Bitboard = spawns.copy()
+        goals: Bitboard = cambc.Bitboard()
+        capturing: Bitboard = cambc.Bitboard()   # spawn tiles of visible groups with a reward to capture
+        blockers: Bitboard = cambc.Bitboard()    # spawn tiles of visible groups waiting to respawn
         visible: Bitboard = cambc.vision.visible_tiles()
+        live_camps: Bitboard = cambc.vision.camp_tiles()
 
-        # if camp is respawning then remove it from our goal
+        # Build goals per group state. Only a RewardAvailable group's empty spawn tiles are worth
+        # standing on: standing on a respawning group's tile blocks its respawn (timer stuck at 0).
         now: int = cambc.round_number()
         i: int
         group: CampGroup
         tiles: Bitboard
         for i, (group, tiles) in enumerate(groups):
-            if not (tiles & visible).is_empty():
-                # Alive | RewardAvailable | Respawning; only readable while a spawn tile is in vision
-                state: CampGroupState = group.state()
-                # check if the camp is respawning
-                if isinstance(state, game_map.CampGroupRespawning):
-                    self.respawn_at[i] = now + state.timer  # timer: int, rounds remaining
-                else:
-                    self.respawn_at.pop(i, None)
-            if self.respawn_at.get(i, 0) > now:
-                goals &= ~tiles
+            if (tiles & visible).is_empty():
+                # Out of sight: explore it unless we last saw it respawning and it is not due yet.
+                if self.respawn_at.get(i, 0) <= now:
+                    goals |= tiles
+                continue
 
-        # Fresh vision after movement may reveal a camp already in range.
-        # Standing on a camp spawn tile = capturing its reward (needs 5 quiet rounds).
-        # Hold here; don't let a 1-tile shift of the leader pull us off mid-capture.
-        if goals.is_set(cambc.me().position()):
-            return True
+            # Alive | RewardAvailable | Respawning; only readable while a spawn tile is in vision
+            state: CampGroupState = group.state()
+            if isinstance(state, game_map.CampGroupRespawning):
+                # timer 0 means "blocked by an occupied spawn tile": still respawning, not a target.
+                self.respawn_at[i] = now + max(state.timer, 1)
+                blockers |= tiles
+                continue
 
-        # Leader: a teammate is already capturing a camp we can see, so wait for it
-        # rather than retargeting (that made the squad oscillate and never capture).
-        if anchor is None and not (goals & cambc.vision.champion_tiles(Team.ALLY)).is_empty():
-            return True
+            self.respawn_at.pop(i, None)
+            if isinstance(state, game_map.CampGroupRewardAvailable):
+                capturing |= tiles
+                goals |= tiles
+            else:
+                # Alive: head for the camps themselves (we stop next to them), not their empty tiles.
+                live: Bitboard = tiles & live_camps
+                goals |= tiles if live.is_empty() else live  # unseen camps (e.g. in a bush): explore
+        self.respawn_blockers = blockers
+
+        position: Vec2 = cambc.me().position()
 
         if anchor is not None:
             # Followers only pick camps near the leader.
             # -1 so standing next to the camp still keeps us inside the leash.
             goals &= tiles_around(anchor, LEASH_RADIUS - 1)
 
-        if move_towards_closest(goals):
+        # Standing on a respawning group's tile blocks its respawn: step off it, towards our goal
+        # if we have one (stepping off "anywhere" can lead straight back onto it next turn).
+        if blockers.is_set(position):
+            if not move_towards_closest(goals, avoid=blockers):
+                move_towards_closest(tiles_around(position, 1) & ~spawns, avoid=blockers)
+            return True
+
+        # Standing on a capturable spawn tile = capturing its reward (needs 5 quiet rounds).
+        # Hold here; don't let a 1-tile shift of the leader pull us off mid-capture.
+        if capturing.is_set(position):
+            return True
+
+        # Leader: a teammate is already capturing a camp we can see, so wait for it
+        # rather than retargeting (that made the squad oscillate and never capture).
+        if anchor is None and not (capturing & cambc.vision.champion_tiles(Team.ALLY)).is_empty():
+            return True
+
+        # Path around respawning tiles: the shortest route to the next camp often crosses the
+        # camp we just captured, and stepping on it would block its respawn.
+        if move_towards_closest(goals, avoid=blockers):
             attack_first_in_range(cambc.vision.camps())
             return True
         return False

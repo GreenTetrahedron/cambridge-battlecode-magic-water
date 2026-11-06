@@ -63,8 +63,11 @@ def world() -> cambc.World:
 @pytest.fixture(autouse=True)
 def _fresh_bot_state():
     """Reset module-level state in the bot between tests."""
+    import draft
     import randomness
 
     randomness._state = None
+    draft._plan = None
     yield
     randomness._state = None
+    draft._plan = None

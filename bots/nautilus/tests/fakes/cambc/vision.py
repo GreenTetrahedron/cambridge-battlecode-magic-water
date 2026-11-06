@@ -28,6 +28,10 @@ def camp_tiles() -> Bitboard:
     return Bitboard.from_positions(c.pos for c in current_world().visible_camps())
 
 
+def awake_camp_tiles() -> Bitboard:
+    return Bitboard.from_positions(c.pos for c in current_world().visible_camps() if c.awake)
+
+
 def camps() -> list[Camp]:
     return current_world().visible_camps()
 

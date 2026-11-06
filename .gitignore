@@ -16,3 +16,4 @@ __pycache__/
 .coverage.*
 htmlcov/
 probe_out*/
+scripts
