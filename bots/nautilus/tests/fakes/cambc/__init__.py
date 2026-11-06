@@ -13,6 +13,7 @@ from cambc._fake import (
     Champion,
     ChampionDraft,
     ChampionStats,
+    ChampionType,
     DistanceField,
     DraftMemoryBuffer,
     Error,
@@ -37,7 +38,7 @@ from cambc._fake import (
 )
 
 __all__ = [
-    "Bitboard", "Camp", "CampType", "Champion", "ChampionDraft", "ChampionStats", "DistanceField",
+    "Bitboard", "Camp", "CampType", "Champion", "ChampionDraft", "ChampionStats", "ChampionType", "DistanceField",
     "DraftMemoryBuffer", "Error",
     "ItemType", "SharedMemoryBuffer", "StopSimulation", "Team", "Unit", "Vec2", "World", "champions",
     "current_world", "draft", "draft_memory", "end_turn", "fuel_remaining", "game_map",

@@ -424,6 +424,24 @@ class ChampionDraft(IntEnum):
     HEART_OF_RUIN = 11
 
 
+class ChampionType(IntEnum):
+    """Champion bodies, copied from the SDK (Cassi and Issac are separate)."""
+
+    RYTH = 0
+    VESPER_VALE = 1
+    VENDETTA = 2
+    CASSI = 3
+    ISSAC = 4
+    STELLAR = 5
+    PRISM = 6
+    MARCELLA = 7
+    WILLOW = 8
+    REN = 9
+    VARG = 10
+    TAVI = 11
+    HEART_OF_RUIN = 12
+
+
 class CampType(IntEnum):
     """Neutral camp types, copied from the SDK."""
 
@@ -603,6 +621,7 @@ class Champion(Unit):
         self.submitting = bool(kw.pop("submitting", False))
         self.recalling = bool(kw.pop("recalling", False))
         self.stunned = bool(kw.pop("stunned", False))
+        self.kind_value = ChampionType(kw.pop("kind", ChampionType.VESPER_VALE))  # type: ignore[arg-type]
         self.items: dict[int, int] = {}
         self.moved = False
         self.attacked = False
@@ -614,6 +633,9 @@ class Champion(Unit):
 
     def __hash__(self) -> int:
         return hash(("champion", self.id))
+
+    def champion_name(self) -> ChampionType:
+        return self.kind_value
 
     def __repr__(self) -> str:
         side = "ally" if self.team_value == Team.ALLY else "enemy"

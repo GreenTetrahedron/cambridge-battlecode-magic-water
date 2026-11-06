@@ -294,8 +294,8 @@ class Bot:
 
         # A tribute channel blocks actions so just let it finish
         # focused_altar is cleared by deposit() once the bag is empty.
-        if me.is_submitting_gems():     # NOTE try to implement some sort of "can I finish this tribute before die?"
-            return                      # will allow the bot to decide whether to commit or flee or attack
+        if me.is_submitting_gems():     
+            return                      
 
         # Recall channel: nothing else is allowed. Damage cancels it, and next turn we re-decide.
         if me.is_recalling():

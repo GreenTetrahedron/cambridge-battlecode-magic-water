@@ -5,7 +5,9 @@ from __future__ import annotations
 import pytest
 
 import draft
-from cambc import CampType, ChampionDraft, Vec2, World
+import map_plan
+from cambc import CampType, ChampionDraft, ChampionType, Vec2, World
+from map_plan import ZONE_ENEMY, ZONE_MIDDLE, ZONE_OWN, ZONE_UNREACHABLE
 
 D = ChampionDraft
 C = CampType
@@ -138,11 +140,16 @@ def test_unusual_team_size_uses_the_five_pick_list() -> None:
     assert run_draft(world) == [D.VESPER_VALE, D.VENDETTA]
 
 
-def test_draft_memory_holds_the_plan() -> None:
+def test_draft_memory_holds_the_picks_so_far() -> None:
     world = draft_world(4)
     mixed_map(world)
     draft.play()
-    assert list(world.draft_memory) == [int(p) for p in draft.STANDARD[4]]
+    plan = map_plan.decode(world.draft_memory)
+    assert plan is not None and plan.team_size == 4
+    assert plan.picks == [D.VESPER_VALE]
+    run_draft(world)
+    plan = map_plan.decode(world.draft_memory)
+    assert plan is not None and plan.picks == world.draft_picks[0]
     assert len(world.draft_memory) <= 1024
 
 
@@ -150,3 +157,126 @@ def test_empty_map_still_drafts_a_full_unique_team() -> None:
     world = draft_world(5)
     picks = run_draft(world)
     assert len(set(picks)) == 5
+
+
+# ---- map plan (mite-analysis.md section 11)
+
+
+def lane_world(size: int = 5) -> World:
+    """A 30x5 lane: our spawn on the left edge, theirs on the right, altars along the top."""
+    world = World(width=30, height=5, team_size=size)
+    for y in range(5):
+        world.spawns[0].set(Vec2(0, y))
+        world.spawns[1].set(Vec2(29, y))
+    for x in (5, 10, 25):  # ours (home), ours (backup), theirs
+        world.altars.set(Vec2(x, 0))
+    world.add_camp_group([(3, 2)], kind=C.ELK)  # 0: own third
+    world.add_camp_group([(15, 2)], kind=C.WOLF)  # 1: middle
+    world.add_camp_group([(26, 2)], kind=C.GEM_CLUSTER)  # 2: enemy third
+    world.add_camp_group([(14, 4)], kind=C.MONOLITH)  # 3: middle, late only
+    world.add_camp_group([(6, 3), (6, 4)], kind=C.GEM_CLUSTER)  # 4: own third, two camps
+    world.start_draft()
+    return world
+
+
+def drafted_plan(world: World) -> map_plan.MapPlan:
+    run_draft(world)
+    plan = map_plan.decode(world.draft_memory)
+    assert plan is not None
+    return plan
+
+
+def test_groups_are_split_into_thirds_by_walking_distance() -> None:
+    plan = drafted_plan(lane_world())
+    assert [plan.zone(i) for i in range(5)] == [ZONE_OWN, ZONE_MIDDLE, ZONE_ENEMY, ZONE_MIDDLE, ZONE_OWN]
+
+
+def test_walled_off_group_is_unreachable() -> None:
+    world = lane_world()
+    for x in range(19, 22):
+        for y in range(5):
+            world.walls.set(Vec2(x, y))
+    world.add_camp_group([(24, 2)], kind=C.WOLF)
+    plan = drafted_plan(world)
+    assert plan.zone(5) == ZONE_UNREACHABLE and plan.tier(5) == 0
+
+
+def test_home_altar_is_the_nearest_on_our_side() -> None:
+    plan = drafted_plan(lane_world())
+    assert plan.home_altar == Vec2(5, 0)
+    assert plan.backup_altar == Vec2(10, 0)
+
+
+def test_enemy_side_altar_is_never_the_backup() -> None:
+    world = lane_world()
+    world.altars.set(Vec2(10, 0), False)
+    plan = drafted_plan(world)
+    assert plan.home_altar == Vec2(5, 0) and plan.backup_altar is None
+
+
+def test_monolith_group_is_late_only() -> None:
+    plan = drafted_plan(lane_world())
+    assert plan.late_only(3)
+    assert not any(plan.late_only(i) for i in (0, 1, 2, 4))
+
+
+def test_enemy_groups_get_the_lowest_tier_and_close_gems_the_highest() -> None:
+    plan = drafted_plan(lane_world())
+    assert plan.tier(2) == 0
+    assert plan.tier(4) == 7  # gem clusters next to our spawn
+    assert plan.tier(4) > plan.tier(1)
+
+
+def test_openings_are_near_us_never_late_or_enemy_and_spread_out() -> None:
+    plan = drafted_plan(lane_world())
+    openings = [plan.opening(slot) for slot in range(5)]
+    assert all(group in (0, 1, 4) for group in openings)
+    assert len(set(openings[:3])) == 3  # three candidates, so the first three slots differ
+    assert openings[0] == 4  # the best one goes to the first pick
+
+
+def test_mixed_side_opens_jungle() -> None:
+    plan = drafted_plan(lane_world())
+    assert plan.map_type == map_plan.MAP_NORMAL
+    assert all(plan.first_emblem(slot) == map_plan.JUNGLE for slot in range(5))
+
+
+def test_cluster_rich_side_opens_prospector() -> None:
+    world = lane_world()
+    for x in range(2, 13):
+        world.add_camp_group([(x, 1)], kind=C.GEM_CLUSTER)
+    plan = drafted_plan(world)  # own and middle zones: 13 cluster camps of 16
+    assert plan.map_type == map_plan.MAP_CLUSTER_RICH
+    assert all(plan.first_emblem(slot) == map_plan.PROSPECTOR for slot in range(5))
+
+
+@pytest.mark.parametrize(
+    ("size", "width", "expected"),
+    [(3, 30, map_plan.MAP_STARVED), (3, 12, map_plan.MAP_SMALL_ARENA)],
+)
+def test_three_pick_map_types(size: int, width: int, expected: int) -> None:
+    world = World(width=width, height=5, team_size=size)
+    world.spawns[0].set(Vec2(0, 2))
+    world.spawns[1].set(Vec2(width - 1, 2))
+    world.add_camp_group([(width // 2, 0)], kind=C.WOLF)  # 2 camps: 60 tiles is busy, 150 tiles is starved
+    world.add_camp_group([(width // 2, 4)], kind=C.WOLF)
+    world.start_draft()
+    assert drafted_plan(world).map_type == expected
+
+
+def test_monolith_only_map_type() -> None:
+    world = draft_world(5)
+    add_camps(world, C.MONOLITH, 2)
+    add_camps(world, C.GOLD_CLUSTER, 4)
+    assert drafted_plan(world).map_type == map_plan.MAP_MONOLITH_ONLY
+
+
+def test_champions_find_their_slot_in_the_drafted_plan() -> None:
+    world = lane_world()
+    run_draft(world)
+    world.act_as(world.add_ally((0, 2), kind=ChampionType.ISSAC))
+    plan = map_plan.load()
+    assert plan is not None
+    slot = plan.slot_for(ChampionType.ISSAC)
+    assert slot == world.draft_picks[0].index(D.CASSI_AND_ISSAC)
+    assert plan.opening(slot) is not None

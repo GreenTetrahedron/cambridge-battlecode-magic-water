@@ -64,10 +64,14 @@ def world() -> cambc.World:
 def _fresh_bot_state():
     """Reset module-level state in the bot between tests."""
     import draft
+    import map_plan
     import randomness
 
-    randomness._state = None
-    draft._plan = None
+    def reset() -> None:
+        randomness._state = None
+        draft._plan = draft._analysis = None
+        map_plan._loaded, map_plan._tried = None, False
+
+    reset()
     yield
-    randomness._state = None
-    draft._plan = None
+    reset()

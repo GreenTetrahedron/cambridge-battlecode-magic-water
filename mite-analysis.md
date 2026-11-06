@@ -350,14 +350,62 @@ economy matters far more than matching their fighting.
 
 ---
 
-## 11. Caveats
+## 11. Draft memory: what to store (inferred)
+
+> **This section is inference, not evidence.** The summary JSON never records draft memory or shared
+> memory, so we can't see what Mite writes. What we *can* see is behaviour that depends on the map
+> and is consistent across all of a team's champions. That looks like a plan decided once at the start
+> and shared by everyone. Champions can read `game_map` during play, so Mite might compute all of this
+> on each champion's first turn instead. For nautilus, the draft is still the best place for it.
+
+**Why use the draft:** the first draft turn gets **100x fuel** and can see the whole map. Expensive work
+(walking-distance fields, ranking every camp group) can be done once there. Every champion then gets
+the result through the 1024-byte draft memory for free, which keeps their per-turn fuel for decisions.
+
+**Map-dependent behaviour we saw, and what to store for each:**
+
+| Mite behaviour (section) | What to precompute in the draft |
+|---|---|
+| Never farms the enemy third, farms its own third hardest, contests the middle (3.2) | **A zone for every camp group:** own, middle or enemy, from walking distances to both spawns |
+| 85% of gems go to the altar nearest its own spawn (4) | **Home altar position** (plus a backup altar if a map has several on our side) |
+| Prefers gem clusters, then elk and gold clusters, and skips monoliths until late (3.3) | **A priority tier for each group:** value ÷ (walking distance + clear time), with monoliths marked "late only" |
+| First emblem is Prospector or Treasure on cluster-heavy maps, Monster or Jungle on monster-heavy maps (5) | **An item plan for each pick:** first emblem family and main stat |
+| Different draft and play on monolith-only, starved and tiny-arena maps (1, 9) | **A map-type flag:** normal, cluster-rich, small arena, monolith-only or starved |
+| Champions open on different nearby camps (3.1) | **An opening target for each pick slot**, so nobody walks to the same first camp |
+
+**A possible layout.** The biggest map in the pool has 58 camp groups, so this fits easily in 1024 bytes:
+
+| Bytes | Contents |
+|---|---|
+| 0 | Format version |
+| 1 | Team size and map-type flag |
+| 2–3 | Home altar x, y |
+| 4–5 | Backup altar x, y (255, 255 if none) |
+| 6–10 | Opening camp group for each pick slot (index into `game_map.camp_groups()`) |
+| 11–15 | First emblem family for each pick slot (the main stat comes from the champion type) |
+| 16 | Number of camp groups, N |
+| 17 … 16+N | One byte per group: 2 bits zone + 3 bits priority tier + 1 bit "late only" |
+
+This layout assumes `game_map.camp_groups()` lists the groups in the same order for the draft bot and
+for every champion, so a group's index works as its id everywhere. **Verified with an engine test** on 04gem-rush,
+00anvil, 04gap, 03the-front and 01starfish, for both teams. The draft bot and every champion saw the
+same groups in the same order, and each group's index equals `int(group)`, the engine handle that the
+replay summaries use as the camp group id.
+
+**What stays out of draft memory:** anything that changes during the match. Draft memory is read-only
+once play starts. Live coordination, such as which champion has claimed which camp (section 10), goes
+in the 8-byte shared memory instead.
+
+---
+
+## 12. Caveats
 
 - **Wins only.** We have no summaries of Mite's 82 recent losses, so we don't know what beats them or how they behave when behind.
 - 80 of 115 games are unranked, and 5 maps account for 58 games. Map-specific details on rarely-seen maps rest on 1–3 games.
 - Positions are sparse (about every 7–14 rounds per champion, accurate to ±2 tiles for wards). Grouping distances are approximate.
 - `campClear` credits the last hit, not everyone who fought. "Captured solo" means one champion stood on the camp at completion.
 - Health on returning to spawn is estimated from healing received and estimated max HP from shards bought.
-- Not visible in the JSON: draft and shared memory, recall vs walking home, altar-lock placement, teleport use, and priority settings.
+- Not visible in the JSON: draft and shared memory (section 11 is inference), recall vs walking home, altar-lock placement, teleport use, and priority settings.
 
 ---
 
