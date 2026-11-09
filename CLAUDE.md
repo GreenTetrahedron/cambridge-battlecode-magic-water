@@ -59,3 +59,49 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
 - `cambc bundle` zips **everything** under `src/`, so never leave `__pycache__`/`.pyc` files there
   (the test conftest disables bytecode writing for this reason).
 - Keep per-turn work cheap: bots run under a fuel (compute) budget per turn.
+
+## Match tools and reference runs
+
+- `scripts/run_matches.py`: plays nautilus vs CB on maps; saves `<map>.json`, `.repl26a`, `.log` and `results.csv`
+  (map, rounds, winner, gems, `bot_errors`, seconds). Options: `--maps a b`, `--jobs 8`, `--out replays/<name>`,
+  `--bot`, `--opponent`, `--rounds`. It pre-builds both bots (parallel builds once corrupted one). Full pool with
+  `--jobs 8` takes about 10 minutes. Our bot is always team A.
+- `replays/analysis-tools/` (git-ignored):
+  - `fuel_compare.py BEFORE_DIR AFTER_DIR`: wins, gems, bot errors, out-of-fuel turns, maps that flipped.
+  - `compare.py <tools dir> <repo root>`: nautilus vs Mite metrics on 00anvil, 00interlock, 00quarry, 00gem-fields,
+    00dunes (reads `replays/nautilus-vs-CB-mite-maps/`, `mite_files.json` and map layouts in `dump/`).
+- Reference runs in `replays/` (all vs CB):
+  - `pool-baseline`: before the Mite fixes, 50/128 wins
+  - `pool-after-six-fixes`: commit 6901cef, 75/128
+  - `pool-after-fuel-fix`: fuel optimisations, 76/128
+  - `pool-after-party-fix`: party farming and safe banking, 83/128
+  - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
+- `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
+  `match.outcome`.
+- Reading output: `.repl26a` is a zip; use `unzip -p X.repl26a team-a.stdout | tr -d '\000'` (lines split at about
+  1018 characters, so print one record per line). The JSON summary (`--statistics FILE --json`) has `events[]`
+  (gemCollection, gemSubmission, death, kill, buyItem, itemCombination, wardPlacement, campClear, fuelExhausted),
+  `championTimelines`, `teamTimelines`, `roster` and `match` (outcome, roundsCompleted, mapHash).
+- Profiling fuel: copy the bot to a throwaway `bots/zz_x`, wrap functions to record `cambc.fuel_remaining()` before
+  and after each call, print heavy turns. If fuel *rises* during a call, the turn ran out and resumed. Delete the
+  copy afterwards.
+
+## Engine facts learned the hard way
+
+- Fuel: 2.5M per turn for Python (about 4.2M on the first play turn). Rough costs on a 60x60 map: list/buffer lookup
+  ~1k, `field.get()` ~4k, full-map `field.compute` ~150k, `export_linear_buffer()` ~30k, `cambc.champions()` ~50k,
+  `is_alive()` ~14k each, `camp.camp_group()` ~40k, `vision.camps()` ~70k. Cache anything that never changes.
+- Running out of fuel pauses the bot and resumes it next round (a lost turn), shown as a `fuelExhausted` event.
+- Games are deterministic but chaotic: any change flips roughly 10 maps each way. Judge changes on the full pool
+  (wins, median gems, median margin), not single maps.
+- Reading a unit that died or left sight this turn (often to our own attack) raises "Unit is not in vision" even
+  when `is_visible()` returned True. Read once, guarded.
+- A dead champion has position (-1, -1); `ward_placement_tiles()` can raise "Invalid metadata" (guard it).
+- Camps stand on their group's spawn tiles and never move. Camps don't appear to heal between visits.
+- `DistanceField.export_linear_buffer()` returns a `memoryview` of format `"H"`, row-major (`y*width + x`); don't
+  cast it again. A `compute` with no walls gives exact Chebyshev distance.
+- `cambc.champions(team)` returns all handles, including dead and out of sight.
+- Draft: our own pick shows in `cambc.draft.current_draft()` only from the next draft turn. `game_map.camp_groups()`
+  order is the same in draft and play.
+- Moving onto a known occupied tile raises (use `try_move`). A stunned champion can't act: check `buffs().has_stun()`.
+- 02guardians: every tile next to the only altar is a wall, hole or monolith, so banking needs a monolith killed.

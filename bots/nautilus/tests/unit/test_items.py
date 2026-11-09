@@ -1,4 +1,5 @@
-"""Shopping (mite-analysis.md section 5): one emblem family at a time, spend everything, never Greed or Power.
+"""Shopping (mite-analysis.md section 5): one emblem family at a time, spend everything, never Greed.
+After the build order: stack Bruiser (H, H, S, F) if our abilities use Focus, else Power (H, H, S).
 
 The fake's ``can_buy`` needs us on an ally spawn tile, or dead; five matching shards combine into the emblem.
 """
@@ -11,7 +12,7 @@ import map_plan
 import shopping
 from bot import Bot
 from cambc import ChampionDraft, ChampionType, ItemType, World
-from map_plan import BRUISER, DURABILITY, JUNGLE, MONSTER, PROSPECTOR
+from map_plan import BRUISER, DURABILITY, JUNGLE, MONSTER, POWER, PROSPECTOR
 
 
 def shop_world(gold: int, on_spawn: bool = True, alive: bool = True, kind=ChampionType.VENDETTA) -> World:
@@ -58,7 +59,7 @@ def test_no_plan_opens_jungle() -> None:
 def test_shopping_list_finishes_one_emblem_before_the_next() -> None:
     order = shopping.build_order(JUNGLE, "STRENGTH")
     owned = {"JUNGLE_SHARD_OF_STRENGTH": 3}
-    assert shopping.shopping_list(order, owned, gold=150, cost=30) == [
+    assert shopping.shopping_list(order, owned, gold=150, cost=30, stack=BRUISER) == [
         ("JUNGLE_SHARD_OF_STRENGTH", 2),
         ("BRUISER_SHARD_OF_HEALTH", 3),
     ]
@@ -66,19 +67,64 @@ def test_shopping_list_finishes_one_emblem_before_the_next() -> None:
 
 def test_completed_emblem_is_skipped() -> None:
     order = shopping.build_order(JUNGLE, "STRENGTH")
-    assert shopping.shopping_list(order, {"JUNGLE_EMBLEM_OF_STRENGTH": 1}, gold=60, cost=30) == [
+    assert shopping.shopping_list(order, {"JUNGLE_EMBLEM_OF_STRENGTH": 1}, gold=60, cost=30, stack=BRUISER) == [
         ("BRUISER_SHARD_OF_HEALTH", 2)
     ]
 
 
-def test_everything_done_buys_more_health() -> None:
+def done(order: list[tuple[int, str]]) -> dict[str, int]:
+    return {shopping.emblem_name(family, stat): 1 for family, stat in order}
+
+
+def test_bruiser_stack_cycles_health_health_strength_focus() -> None:
+    order = shopping.build_order(JUNGLE, "FOCUS")
+    # The build order's own Bruiser of Health is not part of the cycle.
+    assert shopping.shopping_list(order, done(order), gold=750, cost=30, stack=BRUISER) == [
+        ("BRUISER_SHARD_OF_HEALTH", 5),
+        ("BRUISER_SHARD_OF_HEALTH", 5),
+        ("BRUISER_SHARD_OF_STRENGTH", 5),
+        ("BRUISER_SHARD_OF_FOCUS", 5),
+        ("BRUISER_SHARD_OF_HEALTH", 5),
+    ]
+
+
+def test_power_stack_cycles_health_health_strength_and_never_focus() -> None:
     order = shopping.build_order(JUNGLE, "STRENGTH")
-    owned = {shopping.emblem_name(family, stat): 1 for family, stat in order}
-    assert shopping.shopping_list(order, owned, gold=95, cost=30) == [("DURABILITY_SHARD_OF_HEALTH", 3)]
+    assert shopping.shopping_list(order, done(order), gold=600, cost=30, stack=POWER) == [
+        ("POWER_SHARD_OF_HEALTH", 5),
+        ("POWER_SHARD_OF_HEALTH", 5),
+        ("POWER_SHARD_OF_STRENGTH", 5),
+        ("POWER_SHARD_OF_HEALTH", 5),
+    ]
+
+
+def test_stack_finishes_the_emblem_in_progress() -> None:
+    order = shopping.build_order(JUNGLE, "FOCUS")
+    owned = done(order)
+    owned["BRUISER_EMBLEM_OF_HEALTH"] = 3  # 1 from the build order + 2 stacked
+    owned["BRUISER_SHARD_OF_STRENGTH"] = 2
+    assert shopping.shopping_list(order, owned, gold=150, cost=30, stack=BRUISER) == [
+        ("BRUISER_SHARD_OF_STRENGTH", 3),
+        ("BRUISER_SHARD_OF_FOCUS", 2),
+    ]
+
+
+def test_stack_family_is_power_only_without_focus_abilities() -> None:
+    for kind in (ChampionType.VESPER_VALE, ChampionType.VENDETTA, ChampionType.ISSAC):
+        assert shopping.stack_family(kind) == POWER
+    for kind in (ChampionType.CASSI, ChampionType.MARCELLA, ChampionType.HEART_OF_RUIN, ChampionType.RYTH):
+        assert shopping.stack_family(kind) == BRUISER
+
+
+def test_stack_never_touches_durability() -> None:
+    order = shopping.build_order(JUNGLE, "STRENGTH")
+    bought = shopping.shopping_list(order, done(order), gold=3000, cost=30, stack=POWER)
+    assert all(name.startswith("POWER_") for name, _ in bought)
+    assert sum(count for _, count in bought) == 100
 
 
 def test_not_enough_gold_buys_nothing() -> None:
-    assert shopping.shopping_list(shopping.build_order(None, "FOCUS"), {}, gold=29, cost=30) == []
+    assert shopping.shopping_list(shopping.build_order(None, "FOCUS"), {}, gold=29, cost=30, stack=BRUISER) == []
 
 
 # ======================================================================= Bot.buy_items
@@ -106,6 +152,15 @@ def test_first_emblem_comes_from_the_draft_plan() -> None:
     )
     Bot().buy_items()
     assert buys(world) == [("PROSPECTOR_SHARD_OF_HEALTH", 2)]
+
+
+def test_finished_vesper_stacks_power_of_health() -> None:
+    world = shop_world(gold=60, kind=ChampionType.VESPER_VALE)
+    me = world.me_champion()
+    for family, stat in shopping.build_order(JUNGLE, "STRENGTH"):
+        me.items[int(getattr(ItemType, shopping.emblem_name(family, stat)))] = 1
+    Bot().buy_items()
+    assert buys(world) == [("POWER_SHARD_OF_HEALTH", 2)]
 
 
 def test_off_spawn_buys_nothing() -> None:

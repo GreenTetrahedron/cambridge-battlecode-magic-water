@@ -5,7 +5,7 @@ from __future__ import annotations
 import bot
 import map_plan
 from bot import DEPOSIT_THRESHOLD, MID_BAG_RANGE, MID_BAG_THRESHOLD, NEAR_ALTAR_RANGE, NEAR_ALTAR_THRESHOLD, Bot
-from cambc import ChampionDraft, Vec2, World, game_map
+from cambc import CampType, ChampionDraft, Vec2, World, game_map
 
 # 16 wide: altar at (14, 2) is 10 tiles from M at (4, 2) -> further than NEAR_ALTAR_RANGE.
 FAR_ALTAR = """
@@ -139,3 +139,60 @@ def test_bigger_bag_banks_at_an_altar_further_away() -> None:
     assert MID_BAG_RANGE >= 10
     assert b.deposit() is True
     assert b.focused_altar == Vec2(14, 2)
+
+
+# ----------------------------------------------------------------- altars among awake camps (02guardians)
+
+GUARDED_ALTAR = """
+    S . . . . . . . . . . . . . . .
+    . . . . . . . . . . . . . . . .
+    . . . . M . . . . . . . . . A .
+    . . . . . . . . . . . . . . . .
+"""
+
+
+def guarded(me_at: tuple[int, int], awake: bool = True, gems: int = DEPOSIT_THRESHOLD) -> tuple[World, Bot]:
+    world, b = setup(GUARDED_ALTAR, gems=gems)
+    world.vision_radius = 8  # champions see 8 tiles
+    me = world.me_champion()
+    me.pos = Vec2(*me_at)
+    world.add_camp_group([(12, 2)], kind=CampType.MONOLITH).camps()[0].awake = awake
+    return world, b
+
+
+def test_waits_out_of_reach_while_awake_camps_guard_the_altar() -> None:
+    world, b = guarded((4, 2))
+    assert b.deposit() is True
+    assert world.moves() == []
+    assert world.submits() == []
+
+
+def test_backs_off_when_an_awake_guard_can_hit_us() -> None:
+    world, b = guarded((8, 2))
+    assert b.deposit() is True
+    assert world.me_champion().pos.chebyshev_distance(Vec2(12, 2)) == 5  # stepped towards our spawn
+
+
+def test_sleeping_guards_do_not_stop_a_tribute() -> None:
+    world, b = guarded((8, 2), awake=False)
+    assert b.deposit() is True
+    assert world.me_champion().pos.x == 9  # one step closer to the altar
+
+
+def test_low_health_under_camp_fire_cancels_the_tribute() -> None:
+    world, b = guarded((13, 2))
+    me = world.me_champion()
+    me.submitting = True
+    me.hp = me.max_hp * (bot.RECALL_HEALTH_FRACTION - 0.1)
+    b.take_turn()
+    assert ("cancel_submit", me.id) in world.actions
+    assert me.is_submitting_gems() is False
+
+
+def test_healthy_champion_finishes_the_tribute_under_camp_fire() -> None:
+    world, b = guarded((13, 2))
+    me = world.me_champion()
+    me.submitting = True
+    b.take_turn()
+    assert me.is_submitting_gems() is True
+    assert world.actions == []

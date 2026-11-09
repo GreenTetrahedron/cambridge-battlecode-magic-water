@@ -238,6 +238,17 @@ def test_hurt_champion_never_leaves_the_spawn_to_fight() -> None:
     assert world.moves() == []
 
 
+def test_killing_the_only_camper_does_not_crash() -> None:
+    """Real engine (02treasure-box, 01elk-arena, 04yin-yang): our hit killed the camper, then we read its position."""
+    world = on_spawn([(1, 5)])
+    camper = world.champions[1]
+    camper.hp = 10
+    Bot().take_turn()
+    assert world.attacks() == [(0, int(camper))]
+    assert not camper.is_alive()
+    assert world.moves() == []  # nobody left to step out to
+
+
 def test_no_campers_means_normal_turn_on_spawn() -> None:
     world = on_spawn([(12, 5)])
     world.add_camp_group([(3, 5)])

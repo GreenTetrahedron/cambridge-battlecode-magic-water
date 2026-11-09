@@ -19,6 +19,7 @@ Coordinates: ``Vec2(x, y)``; bitboards are row-major (y ascending, then x).
 
 from __future__ import annotations
 
+from array import array
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -328,6 +329,10 @@ class DistanceField:
 
     def set(self, position: Vec2, value: int) -> None:
         self._values[self._index(position)] = value
+
+    def export_linear_buffer(self) -> memoryview:
+        """Row-major, one 16-bit value per tile: the engine returns a memoryview of format "H". [measured]"""
+        return memoryview(array("H", self._values))
 
     def compute(self, walls: Bitboard, roots: Bitboard, visited: Bitboard, max_distance: int = UNREACHED - 1) -> None:
         _check_no_alias(walls, roots, visited)
@@ -824,6 +829,13 @@ class Champion(Unit):
             raise Error(48, "Altar is out of range.")
         world.actions.append(("submit", self.id, altar))
         self.submitting = True
+
+    def cancel_submit_gems(self) -> None:
+        self._require_self()
+        if not self.submitting:
+            raise Error(36, "Not submitting gems.")
+        self._world.actions.append(("cancel_submit", self.id))
+        self.submitting = False
 
     def recall(self) -> None:
         self._require_self()

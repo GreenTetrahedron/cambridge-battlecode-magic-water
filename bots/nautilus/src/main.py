@@ -1,4 +1,6 @@
 """Dispatch draft and gameplay; a failed turn is logged and still yields."""
+import traceback
+
 import cambc
 import draft
 from bot import Bot
@@ -13,7 +15,8 @@ def main():
             else:
                 bot.play_turn()
         except Exception as error:
-            print(f"bot error: {error}", flush=True)
+            # The first line keeps the old "bot error: ..." form; the traceback after it says where it happened.
+            print(f"bot error: {error}\n{traceback.format_exc().rstrip()}", flush=True)
 
         cambc.end_turn()
 

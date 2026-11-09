@@ -58,7 +58,7 @@ def test_other_claims_skip_ourselves_and_dead_allies(world: World) -> None:
     world.act_as(allies[0])
     world.shared[0:4] = bytes([5, 3, 3, 8])  # ours, two on group 2, a dead ally on group 7
     allies[3].alive = False
-    assert farming.other_claims(allies[0]) == {2: 1}  # lowest rank wins a shared claim
+    assert farming.other_claims(allies[0]) == {2: [1, 2]}  # every claimer, lowest rank first
 
 
 def test_no_claims_when_memory_is_empty(world: World) -> None:

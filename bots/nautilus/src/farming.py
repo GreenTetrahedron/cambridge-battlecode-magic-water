@@ -2,7 +2,8 @@
 
 Every champion picks its own group by score and claims it in shared memory, so two champions don't
 farm (and split) the same camp. Own third first, the middle more as the game goes on, never the enemy
-third; monoliths only late and when ahead.
+third; monoliths only late and when ahead. A group too tough to clear alone (e.g. a lone elk early on)
+is taken by a small party instead: up to MAX_PARTY champions may claim it.
 
 Shared memory: byte ``rank`` (0-5, our position among allied champion ids) holds the claimed group
 index + 1, or 0 for no claim.
@@ -34,6 +35,8 @@ UNKNOWN_STRENGTH = 20
 # has to recall, heal, and come back to finish.
 RECALL_SHARE = 0.45  # we go home at this share of max health (bot.RECALL_HEALTH_FRACTION)
 MAX_TRIPS = 3  # never plan more trips than this for one group
+MAX_PARTY = 3  # a group too tough to clear alone: at most this many champions team up on it
+PARTY_JOIN_BONUS = 1.5  # a party group a teammate already claimed counts this much more (don't each start one)
 RECALL_TURNS = 5  # a recall channel
 GOLD_PER_GEM = 5  # gold is worth this much less than a gem when scoring a camp
 UNREACHED = 65535  # DistanceField value for tiles a search did not reach
@@ -79,6 +82,19 @@ def trips_needed(danger: float, health: float, max_health: float) -> int:
     return 1 + int(-(-(danger - first) // per_trip))
 
 
+def party_size(danger: float, max_health: float) -> Optional[int]:
+    """Fewest champions (up to MAX_PARTY) who clear a group within MAX_TRIPS trips each, or None.
+
+    Planned from full health, so the answer stays the same while we fight. With k champions the group dies
+    k times sooner and its hits spread over the party (whoever is nearest takes them, and the next one takes
+    over when that one recalls), so each takes about danger / k^2.
+    """
+    for party in range(1, MAX_PARTY + 1):
+        if trips_needed(danger / (party * party), max_health, max_health) <= MAX_TRIPS:
+            return party
+    return None
+
+
 def zone_weight(zone: int, round_number: int) -> float:
     """How much a group in ``zone`` counts: own 1, middle rising from 0.5 to 1, enemy and unreachable 0."""
     if zone == map_plan.ZONE_OWN:
@@ -112,50 +128,67 @@ def score_groups(
     dangers: Optional[list[float]] = None,
     health_left: float = float("inf"),
     max_health: float = float("inf"),
+    claimed: Optional[dict[int, int]] = None,
 ) -> dict[int, float]:
     """Score every group we may farm; groups we must not (or can't clear in MAX_TRIPS trips) are left out.
 
     ``dangers``: damage each group would deal us while we clear it (see damage_taken), already reduced by
-    our camp-damage passives. Each extra trip costs a recall and the walk back.
+    our camp-damage passives. Each extra trip costs a recall and the walk back. A group too tough to clear
+    alone needs a party (see party_size): we share its clearing and its reward.
+    ``claimed``: how many teammates claim each group; a group is full once that reaches its party size.
     """
     monoliths_allowed = now >= MONOLITH_ROUND and ahead
+    claimed = claimed or {}
     scores: dict[int, float] = {}
     for i, (health, value) in enumerate(rewards):
         walk = walks[i]
         if i in excluded or walk >= UNREACHED or (late_only[i] and not monoliths_allowed):
             continue
-        trips = 1 if dangers is None else trips_needed(dangers[i], health_left, max_health)
+        party = 1 if dangers is None else party_size(dangers[i], max_health)
+        if party is None or claimed.get(i, 0) >= party:
+            continue
+        trips = 1 if dangers is None else trips_needed(dangers[i] / (party * party), health_left, max_health)
         if trips > MAX_TRIPS:
             continue
         weight = zone_weight(zones[i], now)
         if weight <= 0:
             continue
+        if party > 1 and claimed.get(i, 0) > 0:
+            weight *= PARTY_JOIN_BONUS  # join a teammate rather than start another party
         wait = max(0, respawn_at.get(i, 0) - now - walk) + (trips - 1) * (RECALL_TURNS + 2 * walk)
-        scores[i] = score_group(value, weight, walk, health / damage, wait)
+        scores[i] = score_group(value / party, weight, walk, health / (damage * party), wait)
     return scores
 
 
 # ---- claims in shared memory
 
 
-def ally_rank(champion: cambc.Champion) -> Optional[int]:
-    """Our claim byte: position of our id among allied champions, or None past the last byte."""
-    ids = sorted(int(ally) for ally in cambc.champions(Team.ALLY))
+def ally_rank(champion: cambc.Champion, allies: Optional[list[cambc.Champion]] = None) -> Optional[int]:
+    """Our claim byte: position of our id among allied champions, or None past the last byte.
+
+    ``allies``: the allied champions, if the caller already has them (the roster never changes).
+    """
+    ids = sorted(int(ally) for ally in (cambc.champions(Team.ALLY) if allies is None else allies))
     rank = ids.index(int(champion)) if int(champion) in ids else None
     return rank if rank is not None and rank < CLAIM_BYTES else None
 
 
-def other_claims(champion: cambc.Champion) -> dict[int, int]:
-    """Groups claimed by other living allies: group index -> lowest claiming rank."""
+def other_claims(champion: cambc.Champion, allies: Optional[list[cambc.Champion]] = None) -> dict[int, list[int]]:
+    """Groups claimed by other living allies: group index -> claiming ranks, lowest first.
+
+    ``allies``: the allied champions sorted by id, if the caller already has them.
+    """
     memory = cambc.shared_memory
-    claims: dict[int, int] = {}
-    allies = sorted(cambc.champions(Team.ALLY), key=int)
+    claims: dict[int, list[int]] = {}
+    if allies is None:
+        allies = sorted(cambc.champions(Team.ALLY), key=int)
+    me = int(champion)
     for rank, ally in enumerate(allies[:CLAIM_BYTES]):
-        if int(ally) == int(champion) or not ally.is_alive():
-            continue
         value = memory[rank]
-        if value:
-            claims.setdefault(value - 1, rank)
+        # Only claimed bytes need the (costly) alive check.
+        if not value or int(ally) == me or not ally.is_alive():
+            continue
+        claims.setdefault(value - 1, []).append(rank)
     return claims
 
 

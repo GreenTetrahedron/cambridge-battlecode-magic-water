@@ -55,10 +55,29 @@ def test_trips_needed_counts_recalls() -> None:
     assert farming.trips_needed(100, 400, 1000) == 2  # already near recall health
 
 
-def test_group_needing_too_many_trips_is_left_out() -> None:
-    scores = score([5, 5, 5], dangers=[100.0, 700.0, 2000.0], health_left=1000, max_health=1000)
-    assert set(scores) == {0, 1}  # 2000 needs 4 trips
+def test_party_size_is_the_fewest_champions_within_the_trip_limit() -> None:
+    assert farming.party_size(500, 1000) == 1
+    assert farming.party_size(1650, 1000) == 1  # 3 trips alone
+    assert farming.party_size(1700, 1000) == 2  # 4 trips alone; a pair takes ~425 each
+    assert farming.party_size(9 * 1650, 1000) == 3
+    assert farming.party_size(9 * 1700, 1000) is None  # too much even for three
+
+
+def test_group_too_tough_alone_is_shared_and_too_tough_for_a_party_is_left_out() -> None:
+    scores = score([5, 5, 5, 5], dangers=[100.0, 700.0, 2000.0, 20000.0], health_left=1000, max_health=1000)
+    assert set(scores) == {0, 1, 2}
     assert scores[1] < scores[0]  # the second trip costs a recall and the walk back
+    assert scores[2] < scores[0]  # a pair splits the reward
+
+
+def test_full_groups_are_left_out_and_a_started_party_is_joined() -> None:
+    kw: dict = {"dangers": [100.0, 2000.0, 2000.0], "health_left": 1000, "max_health": 1000}
+    alone = score([5, 5, 5], **kw)
+    shared = score([5, 5, 5], claimed={0: 1, 1: 1}, **kw)
+    assert 0 not in shared  # one champion fills a group it can clear alone
+    assert shared[1] == pytest.approx(farming.PARTY_JOIN_BONUS * alone[1])  # a teammate waits for a partner
+    assert shared[2] == alone[2]
+    assert 1 not in score([5, 5, 5], claimed={1: 2}, **kw)  # the pair is complete
 
 
 def score(walks: list[int], **kw: object) -> dict[int, float]:
@@ -289,13 +308,22 @@ def test_champion_finds_its_opening_slot_by_type() -> None:
     assert world.me_champion().pos != Vec2(1, 4)
 
 
-def test_hurt_champion_only_takes_safe_camps() -> None:
+def test_two_champions_team_up_on_a_camp_too_tough_alone() -> None:
     world = farm_world(hp=300)
-    world.add_camp_group([(4, 4)], kind=C.ELK)  # better value, but 60 damage a turn for ~30 turns
-    world.add_camp_group([(9, 4)], kind=C.GOLD_CLUSTER)
-    b = Bot()
-    b.farm_camps()
-    assert b.target == 1
+    world.add_camp_group([(4, 4)], kind=C.ELK)  # 60 damage a turn for ~27 turns: ~1600 damage, 6 trips alone
+    first = Bot()
+    first.farm_camps()
+    assert first.target == 0
+    assert first.party_for(0) == 2
+    second_champion = world.add_ally((1, 6), hp=300, strength=65, focus=100)
+    world.act_as(second_champion)
+    second = Bot()
+    second.farm_camps()
+    assert second.target == 0  # joins the first
+    world.act_as(world.add_ally((1, 2), hp=300, strength=65, focus=100))
+    third = Bot()
+    third.farm_camps()
+    assert third.target is None  # the pair is complete
 
 
 def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
@@ -303,7 +331,7 @@ def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
     world.add_camp_group([(4, 4)], kind=C.GOLEM)  # 5000 health, 120 damage a turn: ~2670 damage to clear
     b = Bot()
     b.farm_camps()
-    assert b.target is None  # 4 trips without help
+    assert b.party_for(0) == 2  # 4 trips alone
     me = world.me_champion()
     me.items[int(ItemType.JUNGLE_EMBLEM_OF_STRENGTH)] = 1
     me.items[int(ItemType.DURABILITY_EMBLEM_OF_HEALTH)] = 1  # ~1680 damage: 3 trips
@@ -312,3 +340,4 @@ def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
     assert b.camp_damage_factor() == pytest.approx(0.63)
     b.farm_camps()
     assert b.target == 0
+    assert b.party_for(0) == 1

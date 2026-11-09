@@ -34,5 +34,8 @@ def test_errors_are_printed_and_the_turn_still_ends(capsys: pytest.CaptureFixtur
     with mock.patch.object(Bot, "play_turn", autospec=True, side_effect=RuntimeError("boom")), \
             pytest.raises(StopSimulation):
         main.main()
-    assert capsys.readouterr().out.splitlines() == ["bot error: boom", "bot error: boom"]
+    out = capsys.readouterr().out
+    assert [line for line in out.splitlines() if line.startswith("bot error")] == ["bot error: boom", "bot error: boom"]
+    assert out.count("Traceback (most recent call last):") == 2  # each error says where it happened
+    assert 'RuntimeError: boom' in out
     assert world.turns_ended == 2

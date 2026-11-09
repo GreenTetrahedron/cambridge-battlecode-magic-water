@@ -91,6 +91,20 @@ def test_target_that_left_vision_does_not_crash() -> None:
     assert bot.attack_first_in_range([gone, visible]) is True
 
 
+def test_target_that_says_visible_but_cannot_be_read_does_not_crash() -> None:
+    """Real engine (03membrane, 00swirl): is_visible() was True but health() raised "Unit is not in vision"."""
+    world = open_world()
+    group = world.add_camp_group([(6, 6), (6, 4)])
+    broken, fine = group.camps()
+
+    def unreadable() -> float:
+        raise cambc.Error(97, "Unit is not in vision.")
+
+    broken.health = unreadable  # type: ignore[method-assign]
+    assert bot.attack_first_in_range([broken, fine]) is True
+    assert world.attacks() == [(0, int(fine))]
+
+
 def test_a_kill_is_recorded_and_the_target_dies() -> None:
     world = open_world(strength=50)
     enemy = world.add_enemy((6, 5), hp=30)

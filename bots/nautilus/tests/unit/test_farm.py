@@ -188,3 +188,38 @@ def test_steps_off_a_blocked_tile_towards_the_goal() -> None:
     trail = walk(world, Bot(), 6)
     assert trail[0].x == 7  # off the tile and closer to the live camp
     assert Vec2(6, 6) not in trail
+
+
+# ============================================== fuel shortcuts (same answers, fewer engine calls)
+
+
+def test_camps_out_of_attack_range_are_not_read() -> None:
+    """Reading every visible camp costs ~70k fuel plus ~40k per camp: skip it when none could be hit."""
+    world = farm_world()
+    world.add_camp_group([(6, 1)])
+    b = Bot()
+    with mock.patch("cambc.vision.camps", side_effect=AssertionError("read camps with nothing in range")):
+        assert b.farm_camps() is True
+    assert world.me_champion().pos.x == 2  # still walked towards it
+
+
+def test_walk_to_a_group_is_to_its_nearest_tile() -> None:
+    world = farm_world(me_at=(1, 1))
+    world.add_camp_group([(6, 1), (7, 1), (8, 1), (9, 1)])  # a line of camps
+    world.add_camp_group([(1, 6)])
+    b = Bot()
+    b.farm_camps()
+    assert b.walks == [5, 5]
+
+
+def test_ward_reach_is_the_chebyshev_distance_to_the_nearest_camp_tile() -> None:
+    world = farm_world()
+    world.add_camp_group([(6, 1), (7, 2), (8, 3)])
+    b = Bot()
+    b.farm_camps()
+    reach = b.reach_of(0)
+    tiles = b.group_tiles[0]
+    for y in range(world.height):
+        for x in range(world.width):
+            here = Vec2(x, y)
+            assert reach[y * world.width + x] == min(here.chebyshev_distance(tile) for tile in tiles)

@@ -162,7 +162,7 @@ def test_claims_round_trip_and_stay_in_their_byte(group: int | None, allies: int
     assert sum(1 for i, value in enumerate(world.shared) if value and i != rank) == 0
     world.act_as(team[0])
     claims = farming.other_claims(team[0])
-    assert claims == ({} if expected == 0 or allies == 1 else {expected - 1: rank})
+    assert claims == ({} if expected == 0 or allies == 1 else {expected - 1: [rank]})
 
 
 # ----------------------------------------------------------------- whole turns
