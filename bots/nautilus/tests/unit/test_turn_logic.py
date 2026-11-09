@@ -249,6 +249,32 @@ def test_killing_the_only_camper_does_not_crash() -> None:
     assert world.moves() == []  # nobody left to step out to
 
 
+def test_hurt_on_spawn_with_no_heal_moves_out_of_an_awake_camps_reach_but_stays_on_spawn() -> None:
+    """04plaza: on a spawn tile in a golem's range a champion got no healing for 60+ rounds (and kept it awake)."""
+    world = on_spawn([(12, 5)], hp=600)
+    world.add_camp_group([(4, 5)], kind=CampType.GOLEM).camps()[0].awake = True  # reaches spawn rows 0-10
+    me = world.me_champion()
+    b = Bot()
+    b.take_turn()
+    assert me.pos == Vec2(0, 5)  # first turn: wait for the heal
+    world.round += 1
+    world.act_as(me)
+    b.take_turn()
+    assert me.pos == Vec2(0, 6)  # no heal came (the fake never heals): towards spawn row 11, out of reach
+
+
+def test_hurt_on_spawn_with_no_camp_in_reach_stays_put() -> None:
+    world = on_spawn([(12, 5)], hp=600)
+    world.add_camp_group([(9, 5)])
+    me = world.me_champion()
+    b = Bot()
+    for _ in range(2):
+        b.take_turn()
+        world.round += 1
+        world.act_as(me)
+    assert me.pos == Vec2(0, 5)
+
+
 def test_no_campers_means_normal_turn_on_spawn() -> None:
     world = on_spawn([(12, 5)])
     world.add_camp_group([(3, 5)])

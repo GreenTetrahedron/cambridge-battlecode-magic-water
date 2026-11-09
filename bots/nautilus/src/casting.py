@@ -230,25 +230,28 @@ class Caster:
         """Heart of Ruin: dash onto the free tile whose landing hits the most of ``hits`` and none of ``avoid``.
 
         ``free``: tiles we may land on. Needs at least one hit.
+        Fuel: works from the few hits and tiles to avoid near us (a board per unit), not from every landing tile
+        (several boards per tile: ~0.25M fuel a cast).
         """
         slot: Optional[Slot] = self.has(DASH)
         if slot is None or not self.landing_dash or hits.is_empty():
             return False
         position: Vec2 = me.position()
-        if (hits & square(position, slot.reach + slot.radius)).is_empty():
+        near: Bitboard = square(position, slot.reach + slot.radius)
+        targets: list[Vec2] = (hits & near).positions()
+        if not targets:
             return False
-        candidates: list[tuple[int, Vec2]] = []
-        for tile in (square(position, slot.reach) & free).positions():
-            if tile == position:
-                continue
-            area: Bitboard = square(tile, slot.radius)
-            if not (area & avoid).is_empty():
-                continue  # would wake a sleeping group we don't farm
-            count: int = (area & hits).count()
-            if count:
-                candidates.append((count, tile))
-        candidates.sort(key=lambda pair: (-pair[0], position.chebyshev_distance(pair[1])))
-        return any(self.use(slot, tile) for _, tile in candidates[:2])
+        landing: Bitboard = square(position, slot.reach) & free
+        landing.set(position, False)
+        for bad in (avoid & near).positions():
+            landing &= ~square(bad, slot.radius)  # would wake a sleeping group we don't farm
+        counts: dict[Vec2, int] = {}
+        for target in targets:
+            for tile in (landing & square(target, slot.radius)).positions():
+                counts[tile] = counts.get(tile, 0) + 1
+        ranked: list[tuple[Vec2, int]] = sorted(
+            counts.items(), key=lambda pair: (-pair[1], position.chebyshev_distance(pair[0])))
+        return any(self.use(slot, tile) for tile, _ in ranked[:2])
 
     def dash_to(self, tiles: list[Vec2]) -> bool:
         """Dash to the first of ``tiles`` the engine accepts (tries two)."""

@@ -107,3 +107,85 @@ def test_load_reads_draft_memory_once() -> None:
 def test_load_without_a_plan_is_none() -> None:
     World(width=10, height=10)
     assert map_plan.load() is None
+
+
+# ---- optional extras: spawn walks and camp types per group (saves the champions' first turn)
+
+WALKS = [3, 12, 40, map_plan.UNREACHED]
+KINDS = [[1], [0, 0], [2], [4, 3]]
+SORTED = [(1,), (0, 0), (2,), (3, 4)]  # what champions read back: sorted tuples
+
+
+def test_extras_round_trip() -> None:
+    plan = map_plan.decode(sample(walks=WALKS, kinds=KINDS))
+    assert plan is not None
+    assert plan.spawn_walks == WALKS
+    assert plan.group_kinds == SORTED
+    assert plan.zone(1) == ZONE_MIDDLE  # the core plan is untouched
+
+
+def test_without_extras_the_fields_are_none() -> None:
+    plan = map_plan.decode(sample())
+    assert plan is not None and plan.spawn_walks is None and plan.group_kinds is None
+
+
+def test_extras_need_every_group() -> None:
+    assert map_plan.decode(sample(walks=WALKS[:2], kinds=KINDS)).spawn_walks is None  # type: ignore[union-attr]
+    assert map_plan.decode(sample(walks=WALKS, kinds=None)).group_kinds is None  # type: ignore[union-attr]
+
+
+def test_unreadable_or_unknown_camp_types_read_back_as_none() -> None:
+    plan = map_plan.decode(sample(walks=WALKS, kinds=[[None], [9], [2], [0]]))
+    assert plan is not None and plan.group_kinds == [(NONE,), (NONE,), (2,), (0,)]
+
+
+def test_walks_are_clamped_to_two_bytes() -> None:
+    plan = map_plan.decode(sample(walks=[-5, 70000, 1, 2], kinds=KINDS))
+    assert plan is not None and plan.spawn_walks == [0, map_plan.UNREACHED, 1, 2]
+
+
+def test_damaged_extras_are_ignored_but_the_core_plan_still_reads() -> None:
+    good = sample(walks=WALKS, kinds=KINDS)
+    core = len(sample())
+    damaged = [
+        good[:-1],                                      # cut short
+        good + b"\x01",                                 # unexpected trailing byte
+        good[:core] + b"\x00" + good[core + 1 :],       # wrong tag
+        good[:core + 1] + b"\x00\x01" + good[core + 3 :],  # wrong length
+    ]
+    for data in damaged:
+        plan = map_plan.decode(data)
+        assert plan is not None and plan.group_count == 4
+        assert plan.spawn_walks is None and plan.group_kinds is None
+
+
+def test_extras_that_would_overflow_draft_memory_are_dropped() -> None:
+    count = map_plan.MAX_GROUPS
+    data = sample(groups=[0] * count, walks=[5] * count, kinds=[[0, 0, 0]] * count)
+    assert len(data) <= map_plan.DRAFT_MEMORY_SIZE
+    plan = map_plan.decode(data)
+    assert plan is not None and plan.group_count == count  # core plan kept
+    assert plan.group_kinds is None and plan.spawn_walks is None  # extras dropped, not cut in half
+
+
+def test_extras_fill_draft_memory_exactly_when_they_fit() -> None:
+    # 22 core bytes + 100 groups + 3 header + 200 walk bytes + 100 * (1 + n) kind bytes
+    count, size = 100, 5
+    data = sample(groups=[0] * count, walks=[1] * count, kinds=[[0] * size] * count)
+    assert len(data) == 22 + count + 3 + 2 * count + count * (1 + size) <= map_plan.DRAFT_MEMORY_SIZE
+    assert map_plan.decode(data).group_kinds is not None  # type: ignore[union-attr]
+
+
+def test_zero_padding_after_the_extras_is_fine() -> None:
+    # The engine hands champions the full 1,024 bytes, zero-padded [measured].
+    data = sample(walks=WALKS, kinds=KINDS)
+    plan = map_plan.decode(data + bytes(map_plan.DRAFT_MEMORY_SIZE - len(data)))
+    assert plan is not None and plan.group_kinds == SORTED and plan.spawn_walks == WALKS
+
+
+def test_zones_and_late_in_one_pass_match_the_per_group_reads() -> None:
+    plan = map_plan.decode(sample())
+    assert plan is not None
+    zones, late = plan.zones_and_late(6)  # two more than the plan has: unknown groups
+    assert zones == [plan.zone(i) for i in range(6)]
+    assert late == [plan.late_only(i) for i in range(6)]

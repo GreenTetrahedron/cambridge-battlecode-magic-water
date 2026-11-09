@@ -59,6 +59,12 @@ SALLY_HEALTH: float = 0.6             # step off the spawn to fight only with at
 
 WARD_BUSH_WAIT: int = 8               # with no bush in reach, wait this many rounds before warding open ground
 
+# Fuel (2.5M a turn): running out loses the next turn. Optional work is skipped when a turn is already heavy.
+OPTIONAL_FUEL: int = 1_000_000        # less left than this: no travel dash, no landing-dash search (one turn later)
+TURN_REST_FUEL: int = 900_000         # kept for the rest of a turn (a walk, a hit, a ward) after a rescore step
+RESCORE_DELAY_MAX: int = 5            # a scheduled rescore waits for fuel by no more than this many rounds
+WALKS_FRESH: int = 2                  # walks to the groups measured this many rounds ago are still used for scoring
+
 
 
 def distance(a: Vec2, b: Vec2) -> int:
@@ -109,7 +115,8 @@ def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
         return False
     # A dash is worth looking at only when ready and the goals aren't close (Chebyshev, no field needed).
     dashing: bool = (caster is not None and caster.has(casting.DASH) is not None
-                     and (goals & tiles_around(origin, dash_far)).is_empty())
+                     and (goals & tiles_around(origin, dash_far)).is_empty()
+                     and cambc.fuel_remaining() >= OPTIONAL_FUEL)
     # The SDK's move_towards knows nothing about ``avoid``, so only shortcut without it.
     if not dashing and avoid is None and goals.count() == 1 and not blocked.is_set(goals.positions()[0]):
         return try_move(lambda: me.move_towards(goals.positions()[0]))
@@ -124,7 +131,8 @@ def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
         dashed = dash_along(field, origin, blocked, caster)
         if dashed:
             origin = me.position()
-            if goals.is_set(origin):
+            # Dead at (-1, -1): Heart of Ruin's landing hit a Ren, whose retaliation killed us.
+            if origin.x < 0 or goals.is_set(origin):
                 return True
 
     # Choose a reachable step with a smaller distance to the goal.
@@ -148,6 +156,20 @@ def dash_along(field: cambc.DistanceField, origin: Vec2, blocked: Bitboard, cast
             options.append((left, tile))
     options.sort(key=operator.itemgetter(0))
     return caster.dash_to([tile for _, tile in options])
+
+
+def step_out_of_reach(awake: Bitboard, only: Optional[Bitboard] = None) -> bool:
+    """If an awake camp in ``awake`` can reach us, step towards the nearest tile none can reach (within ``only``
+    if given). A champion in a camp's range keeps it awake, and on our spawn it also gets no healing [seen on
+    04plaza]. Returns True if we were in reach and moved."""
+    position: Vec2 = cambc.me().position()
+    reach: Bitboard = cambc.Bitboard()
+    for camp in (awake & tiles_around(position, THREAT_RADIUS)).positions():
+        reach |= tiles_around(camp, THREAT_RADIUS)
+    if not reach.is_set(position):
+        return False
+    goals: Bitboard = (only if only is not None else tiles_around(position, THREAT_RADIUS + 1)) & ~reach
+    return not goals.is_empty() and move_towards_closest(goals)
 
 
 def try_move(move: Callable[[], bool]) -> bool:
@@ -260,6 +282,19 @@ def health_or(unit: Unit, default: float) -> float:
         return default
 
 
+def camps_on(tiles: Bitboard) -> list[tuple[Camp, Vec2]]:
+    """(camp, tile) for the visible camps on ``tiles``, one lookup per tile.
+
+    Fuel: vision.camps() builds every visible camp and we then read each one's position, up to ~1M fuel on a
+    camp-heavy map; the few tiles we care about (camps in reach) cost a lookup each.
+    """
+    found: list[tuple[Camp, Vec2]] = []
+    for tile in (tiles & cambc.vision.camp_tiles()).positions():
+        with contextlib.suppress(cambc.Error):  # died or left sight this turn
+            found.append((cambc.vision.camp_at(tile), tile))
+    return found
+
+
 def get_visible_enemies() -> list[Champion]:
     """Enemy champions we can see. Teams are relative (we are always ALLY), so no lookup of our own team."""
     return cambc.vision.champions(Team.ENEMY)
@@ -305,6 +340,21 @@ def damage_cut_emblems() -> list[tuple[list[int], float]]:
     return _damage_cut_emblems
 
 
+def plan_kinds(plan: Optional[map_plan.MapPlan], count: int) -> Optional[list[tuple[int, ...]]]:
+    """Camp types per group from the draft's plan (sorted ints, map_plan.NONE = unreadable), or None unless it has
+    them for exactly ``count`` groups (a plan for another map, or one cut short, is not trusted)."""
+    if plan is None or plan.group_kinds is None or plan.group_count != count or len(plan.group_kinds) != count:
+        return None
+    return plan.group_kinds
+
+
+def plan_walks(plan: Optional[map_plan.MapPlan], count: int) -> Optional[list[int]]:
+    """Walking distance from our spawn to each group, from the draft's plan; None unless it covers ``count``."""
+    if plan is None or plan.spawn_walks is None or plan.group_count != count or len(plan.spawn_walks) != count:
+        return None
+    return plan.spawn_walks
+
+
 def camp_kinds(group: CampGroup) -> list:
     """Camp types in a group; a camp whose type can't be read counts as unknown (None)."""
     kinds: list = []
@@ -335,9 +385,14 @@ class Bot:
     stuck_turns: int                    # turns in a row we neither moved nor attacked while farming
     avoid_until: dict[int, int]         # group index -> round until which we leave it alone
     group_rewards: Optional[list[tuple[int, float]]]   # per group: (health, value), read once
-    group_kinds: list[list]             # per group: camp types, read once
+    group_kinds: list                   # per group: camp types, read once (from the draft plan or the engine)
     group_mix: list[tuple]              # per group: its camp types as sorted ints (groups alike share dangers)
     walks: list[int]                    # walking distance to each group at the last scoring
+    walks_round: int                    # round ``walks`` was measured (-1: never)
+    scoring_next: bool                  # no target: the walks are measured, the scoring waits for next turn's fuel
+    walk_cost: int                      # fuel our last measure_walks took (0: not measured yet)
+    spawn_health: Optional[float]       # our health last turn if we were on our spawn then (see retreat)
+    score_cost: int                     # fuel our last score_groups took (0: not measured yet)
     # Fuel: a list lookup costs ~1k fuel here and an engine call several k, so what never changes is kept.
     allies: Optional[list[Champion]]    # allied champions sorted by id (the roster never changes)
     rank: Optional[int]                 # our claim byte (see farming.ally_rank); valid once allies is set
@@ -345,7 +400,6 @@ class Bot:
     group_cells: list[list[int]]        # per group: row-major indices of those tiles (for distance buffers)
     group_reads: list[Callable]         # per group: reads its tiles' values from a buffer in one call
     cell_group: dict[int, int]          # row-major index of a camp spawn tile -> its group
-    group_reach: dict[int, memoryview]  # group -> Chebyshev distance of every tile to it (wards), made on use
     map_width: int
     zones: list[int]                    # per group: map-plan zone, read with group_rewards
     late: list[bool]                    # per group: only farm late (monoliths), read with group_rewards
@@ -376,13 +430,17 @@ class Bot:
         self.group_rewards = None
         self.group_kinds = []
         self.walks = []
+        self.walks_round = -1
+        self.scoring_next = False
+        self.walk_cost = 0
+        self.spawn_health = None
+        self.score_cost = 0
         self.allies = None
         self.rank = None
         self.group_tiles = []
         self.group_cells = []
         self.group_reads = []
         self.cell_group = {}
-        self.group_reach = {}
         self.map_width = 0
         self.zones = []
         self.late = []
@@ -517,7 +575,10 @@ class Bot:
     def retreat(self) -> bool:
         """Go home to heal when badly hurt. Returns True if that used our turn.
 
-        - On our spawn and not at full health: stay put (spawn heals us at turn end).
+        - On our spawn and not at full health: stay (spawn heals us at turn end). If a turn here didn't heal us and
+          an awake camp can reach our tile, move to a spawn tile out of its reach: on 04plaza a champion on a spawn
+          tile in a golem's range got no healing for 60+ rounds and kept the golem by our altar awake, so nobody
+          could bank.
         - Below RECALL_HEALTH_FRACTION (or told to go home by fight()) and nothing threatening nearby:
           start a recall.
         - Same but threatened (recall would be cancelled by damage): walk towards spawn.
@@ -529,7 +590,14 @@ class Bot:
 
         if spawn.is_set(me.position()):
             self.going_home = False
-            return health < max_health
+            stalled: bool = health == self.spawn_health
+            self.spawn_health = health
+            if health >= max_health:
+                return False
+            if stalled:
+                step_out_of_reach(cambc.vision.awake_camp_tiles(), only=spawn)
+            return True
+        self.spawn_health = None
 
         if health >= max_health * RECALL_HEALTH_FRACTION and not self.going_home:
             return False
@@ -713,27 +781,18 @@ class Bot:
             return  # wait a little for a bush: Mite wards every ~22 rounds, mostly in bushes
         choices: list[Vec2] = (spots if bushes.is_empty() else bushes).positions()
         if self.target is not None and self.camp_layout is not None:
-            reach: memoryview = self.reach_of(self.target)
-            width: int = self.map_width
-            spot: Vec2 = min(choices, key=lambda p: reach[p.y * width + p.x])
+            # Chebyshev distance to the group's nearest spawn tile, for the few tiles in reach (a full-map
+            # distance field per group cost up to ~1.9M fuel on a big map).
+            camp_tiles: list[Vec2] = self.group_tiles[self.target]
+            spot: Vec2 = min(choices, key=lambda p: min(p.chebyshev_distance(tile) for tile in camp_tiles))
         else:
             # No camp to watch: the bush (or tile) furthest from our spawn, i.e. towards where enemies come from.
-            ours: cambc.DistanceField = self.walk_from_spawns()[0]
-            spot = max(choices, key=lambda p: (d if (d := ours.get(p)) < farming.UNREACHED else -1))
+            # As the crow flies: two full-map walk fields (walk_from_spawns) cost ~1.8M fuel on a big map.
+            homes: list[Vec2] = game_map.spawn_region(Team.ALLY).positions()
+            spot = max(choices, key=homes[0].chebyshev_distance) if homes else choices[0]
         with contextlib.suppress(cambc.Error):  # e.g. the tile turned out to be blocked
             if me.place_ward(spot):
                 self.ward_ready_since = None
-
-    def reach_of(self, group: int) -> memoryview:
-        """Chebyshev distance from every tile to ``group``'s nearest spawn tile, as a row-major buffer.
-
-        An 8-way search with no walls gives exactly the Chebyshev distance. Made once per group, on use.
-        """
-        if group not in self.group_reach and self.camp_layout is not None:
-            field: cambc.DistanceField = cambc.DistanceField()
-            field.compute(cambc.Bitboard(), self.camp_layout[1][group][1].copy(), cambc.Bitboard())
-            self.group_reach[group] = field.export_linear_buffer()
-        return self.group_reach[group]
 
     def farm_camps(self) -> bool:
         """Farm our own camp group: pick it, claim it, walk there, clear it and capture it.
@@ -766,7 +825,6 @@ class Bot:
             self.group_reads = [operator.itemgetter(*cells) if len(cells) > 1 else operator.itemgetter(cells[0])
                                 for cells in self.group_cells]
             self.cell_group = {cell: i for i, cells in enumerate(self.group_cells) for cell in cells}
-            self.group_reach = {}
 
         spawns, groups = self.camp_layout
         goals_by_group: dict[int, Bitboard] = {}  # visible groups: the tiles to walk to
@@ -824,7 +882,7 @@ class Bot:
             return True
 
         if target is None:
-            return False
+            return self.scoring_next  # picking a target next turn: hold still rather than recall
 
         # Casts first (a dash or a spell changes what we can hit), then hit our own group's camps, plus any
         # awake camp that is already hitting us. Sleeping camps of other groups are left alone: hitting one
@@ -866,6 +924,7 @@ class Bot:
         # Landing dash (Heart of Ruin) once a camp is within dash reach + landing radius (3 tiles).
         if (caster.landing_dash and caster.has(casting.DASH) is not None
                 and not (fair & tiles_around(position, 3)).is_empty()
+                and cambc.fuel_remaining() >= OPTIONAL_FUEL
                 and caster.land_dash(me, fair, live & ~fair, ~(blocked_tiles() | self.respawn_blockers))):
             return True
 
@@ -875,13 +934,7 @@ class Bot:
         stun_wanted: bool = stun is not None and (stun.modifier > 0 or (
             not (awake & in_reach).is_empty() and self.someone_hurt(me)))
         if not in_reach.is_empty() and (caster.has(casting.DAMAGE) or caster.has(casting.AOE) or stun_wanted):
-            camps: list[tuple[Unit, Vec2]] = []
-            with contextlib.suppress(cambc.Error):
-                for camp in cambc.vision.camps():
-                    with contextlib.suppress(cambc.Error):
-                        spot: Vec2 = camp.position()
-                        if in_reach.is_set(spot):
-                            camps.append((camp, spot))
+            camps: list[tuple[Unit, Vec2]] = list(camps_on(in_reach))
             camps.sort(key=lambda pair: health_or(pair[0], 1 << 30))
             if caster.strike(me, camps, self.melee_reach, pvp=False):
                 return True
@@ -907,24 +960,10 @@ class Bot:
         if self.camp_layout is None or not me.can_attack():
             return []
         tiles: Bitboard = self.camp_layout[1][target][1]  # camps stand on their group's spawn tiles
-        awake: Bitboard = cambc.vision.awake_camp_tiles()
-        if ((tiles | awake) & me.attack_tiles()).is_empty():
-            return []  # nothing we could hit: skip reading every visible camp (the costly part)
-        camps: list[Camp] = []
-        # A camp can leave vision after we step, or die to our own attack: the engine raises then,
-        # even from vision.camps() itself, so skip what we can't read.
-        try:
-            visible: list[Camp] = cambc.vision.camps()
-        except cambc.Error:
-            return camps
-        for camp in visible:
-            try:
-                spot: Vec2 = camp.position()
-                if tiles.is_set(spot) or awake.is_set(spot):
-                    camps.append(camp)
-            except cambc.Error:
-                continue
-        return camps
+        in_range: Bitboard = (tiles | cambc.vision.awake_camp_tiles()) & me.attack_tiles()
+        if in_range.is_empty():
+            return []  # nothing we could hit
+        return [camp for camp, _ in camps_on(in_range)]
 
     def choose_target(self, now: int) -> Optional[int]:
         """Keep, switch or pick the camp group we farm, and claim it in shared memory."""
@@ -947,8 +986,31 @@ class Bot:
                                    or claimed.get(target, 0) >= self.party_for(target)):
             target = None
 
-        if target is None or now - self.target_round >= RESCORE_ROUNDS:
+        # A rescore is a walk field to every group plus the scoring of every group: up to ~2M fuel on a big map,
+        # too much for one turn on top of the rest. So the walks are measured on one turn and the scoring done on
+        # the next when this turn can't afford both (costs are measured on use: they depend on the map).
+        # A scheduled rescore measures its walks the turn before and may wait up to RESCORE_DELAY_MAX rounds for
+        # fuel; with no target at all (e.g. just captured) we hold still for one turn at most.
+        since: int = now - self.target_round
+        due: bool = target is None or since >= RESCORE_ROUNDS
+        waited: bool = self.scoring_next
+        self.scoring_next = False
+        late: bool = target is None or since >= RESCORE_ROUNDS + RESCORE_DELAY_MAX
+        # (The first scoring is exempt: its turn has twice the fuel, and the draft measured those walks.)
+        if self.walks_round >= 0 and (due or since >= RESCORE_ROUNDS - 1):
+            if now - self.walks_round > WALKS_FRESH and (late or self.has_fuel(self.walk_cost)):
+                self.measure_walks(now)
+            if now - self.walks_round > WALKS_FRESH:
+                due = False  # no fuel for the walks yet
+            elif due and not waited and not (target is not None and late) and not self.has_fuel(self.score_cost):
+                due = False  # walks done, scoring next turn
+                self.scoring_next = target is None
+        if due:
+            fuel: int = cambc.fuel_remaining()
             scores: dict[int, float] = self.score_groups(now, claimed)
+            spent: int = fuel - cambc.fuel_remaining()
+            if spent > 0:  # (negative: we ran out during it and resumed)
+                self.score_cost = spent
             self.target_round = now
             plan: Optional[map_plan.MapPlan] = map_plan.load()
             best: Optional[int] = max(scores, key=scores.__getitem__) if scores else None
@@ -985,29 +1047,39 @@ class Bot:
         me: Champion = cambc.me()
         groups: list[tuple[CampGroup, Bitboard]] = self.camp_layout[1]
 
+        plan: Optional[map_plan.MapPlan] = map_plan.load()
         if self.group_rewards is None:
-            # Read once: camp types, rewards and the draft plan's zones never change.
-            plan: Optional[map_plan.MapPlan] = map_plan.load()
+            # Read once: camp types, rewards and the draft plan's zones never change. The draft already read
+            # every camp's type (map_plan extras); reading them again costs ~0.2-0.3M fuel on a big map.
+            # Plain Python costs thousands of fuel per item here and this runs on the (short) first turn,
+            # so every per-group step is as cheap as possible.
             count: int = len(groups)
-            self.group_kinds = [camp_kinds(group) for group, _ in groups]
-            self.group_rewards = [farming.group_reward(kinds) for kinds in self.group_kinds]
-            # Plain-int keys: hashing camp-type enums costs far more fuel. None (unreadable) sorts as -1.
-            self.group_mix = [tuple(sorted(-1 if kind is None else int(kind) for kind in kinds))
-                              for kinds in self.group_kinds]
-            self.zones = [plan.zone(i) for i in range(count)] if plan is not None else [map_plan.ZONE_OWN] * count
-            self.late = ([plan.late_only(i) for i in range(count)] if plan is not None
-                         else [farming.C.MONOLITH in kinds for kinds in self.group_kinds])
+            from_plan: Optional[list[tuple[int, ...]]] = plan_kinds(plan, count)
+            if from_plan is not None:
+                # Sorted plain ints from the draft (unreadable = map_plan.NONE): they are the mix key already.
+                self.group_kinds = self.group_mix = from_plan
+            else:
+                self.group_kinds = [camp_kinds(group) for group, _ in groups]
+                # Plain-int keys: hashing camp-type enums costs far more fuel. None (unreadable) sorts as -1.
+                self.group_mix = [tuple(sorted(-1 if kind is None else int(kind) for kind in kinds))
+                                  for kinds in self.group_kinds]
+            # Most groups share a mix (a lone wolf, a gem cluster...): work each reward out once.
+            reward_of: dict[tuple, tuple[int, float]] = {}
+            for mix in self.group_mix:
+                if mix not in reward_of:
+                    reward_of[mix] = farming.group_reward(mix)
+            self.group_rewards = [reward_of[mix] for mix in self.group_mix]
+            if plan is not None:
+                self.zones, self.late = plan.zones_and_late(count)
+            else:
+                self.zones = [map_plan.ZONE_OWN] * count
+                self.late = [farming.C.MONOLITH in kinds for kinds in self.group_kinds]
             self.dangers_for = None
 
-        # One walk from us over terrain; a group is as far as its nearest spawn tile. Reading the whole
-        # field as one buffer is far cheaper than a field.get() call per tile.
-        field: cambc.DistanceField = cambc.DistanceField()
-        field.compute(static_blocked_tiles(), tiles_around(me.position(), 0), cambc.Bitboard())
-        distances = field.export_linear_buffer()
-        walks: list[int] = []
-        for cells, read in zip(self.group_cells, self.group_reads, strict=True):
-            walks.append(min(read(distances)) if len(cells) > 1 else read(distances))
-        self.walks = walks
+        # Walks measured a turn or two ago (choose_target splits a rescore over two turns) are close enough.
+        if self.walks_round < 0 or now - self.walks_round > WALKS_FRESH:
+            self.measure_walks(now, plan)
+        walks: list[int] = self.walks
 
         excluded: set[int] = {i for i, until in self.avoid_until.items() if until > now}
         ahead: bool = cambc.global_submitted_gems(Team.ALLY) > cambc.global_submitted_gems(Team.ENEMY)
@@ -1032,6 +1104,41 @@ class Bot:
             self.dangers_for = (damage, taken, max_health)
         return farming.score_groups(self.group_rewards, walks, self.zones, self.late, self.respawn_at, excluded,
                                     now, damage, ahead, self.dangers, me.health(), max_health, claimed, self.parties)
+
+    @staticmethod
+    def has_fuel(cost: int) -> bool:
+        """Enough fuel left this turn for work costing ``cost``, with TURN_REST_FUEL to spare for the rest."""
+        return cambc.fuel_remaining() >= cost + TURN_REST_FUEL
+
+    def measure_walks(self, now: int, plan: Optional[map_plan.MapPlan] = None) -> None:
+        """Walking distance from us to every group (``self.walks``), for scoring.
+
+        One walk from us over terrain; a group is as far as its nearest spawn tile. Reading the whole field as one
+        buffer is far cheaper than a field.get() call per tile. The very first scoring happens on our spawn, where
+        the draft already measured these walks (map_plan extras): that saves a full-map walk on the first turn,
+        the one that runs out of fuel on big maps.
+        """
+        if self.camp_layout is None:
+            return
+        me: Champion = cambc.me()
+        from_spawn: Optional[list[int]] = None
+        if not self.walks and game_map.spawn_region(Team.ALLY).is_set(me.position()):
+            from_spawn = plan_walks(plan if plan is not None else map_plan.load(), len(self.camp_layout[1]))
+        if from_spawn is not None:
+            self.walks = from_spawn
+        else:
+            fuel: int = cambc.fuel_remaining()
+            field: cambc.DistanceField = cambc.DistanceField()
+            field.compute(static_blocked_tiles(), tiles_around(me.position(), 0), cambc.Bitboard())
+            distances = field.export_linear_buffer()
+            walks: list[int] = []
+            for cells, read in zip(self.group_cells, self.group_reads, strict=True):
+                walks.append(min(read(distances)) if len(cells) > 1 else read(distances))
+            self.walks = walks
+            spent: int = fuel - cambc.fuel_remaining()
+            if spent > 0:  # (negative: we ran out during it and resumed)
+                self.walk_cost = spent
+        self.walks_round = now
 
     def camp_damage_factor(self) -> float:
         """Share of camp damage we take: Jungle emblem -30%, Durability emblem -10% (GameRules emblem table)."""
@@ -1059,10 +1166,12 @@ class Bot:
 
         # Awake camps can hit the altar: wait out of their reach. Camps fall asleep after two turns with
         # nobody in range, and only then is the tribute safe (it takes ceil(gems / 10) turns under fire).
+        # Out of reach means off every tile they can hit, spawn included: on 04plaza a golem by our altar can
+        # reach part of our spawn, and champions waiting there kept it awake for 1,700 rounds.
         awake: Bitboard = cambc.vision.awake_camp_tiles()
         if not (awake & tiles_around(altar, THREAT_RADIUS + 1)).is_empty():
-            if not (awake & tiles_around(me.position(), THREAT_RADIUS)).is_empty():
-                move_towards_closest(game_map.spawn_region(Team.ALLY).copy())
+            if not step_out_of_reach(awake, only=game_map.spawn_region(Team.ALLY)):
+                step_out_of_reach(awake)
             return True
 
         # Not adjacent yet: step towards any free tile next to the altar.

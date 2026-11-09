@@ -12,6 +12,24 @@ Layout (version 1). All values are single bytes; 255 means "none".
     21       number of camp groups N
     22..     per group: zone (bits 0-1) | priority tier (bits 2-4) | late only (bit 5)
 
+Optional extras section, right after the groups (champions that don't find it, or find it damaged, read the
+same facts from the engine instead; it only saves fuel on their first turn):
+
+    +0       EXTRAS_TAG
+    +1..2    length of what follows, big-endian (checked exactly)
+    +3..     per group: walking distance from our spawn, 2 bytes little-endian (65535 = unreachable)
+    then     per group: camp count c, then c camp types, sorted (CampType values; 255 = unreadable)
+
+Decoding cost matters (it runs on the champions' first turn, which is short of fuel): plain Python loops cost
+thousands of fuel per item in the sandbox, so the walks are read with one memoryview cast and each group's types
+are one slice. The types come sorted, so a group's types double as its "camp mix" key (bot.group_mix).
+
+Champions read the memory padded with zeros to DRAFT_MEMORY_SIZE [measured], so zeros after the extras are
+expected; any other trailing byte makes the extras untrusted.
+
+The extras are only written when the whole plan still fits in DRAFT_MEMORY_SIZE; otherwise they are dropped
+and the core plan is written alone, so a big map can never push the plan over the limit.
+
 Group indices are positions in ``game_map.camp_groups()``, which lists groups in the same order for the
 draft bot and every champion.
 """
@@ -24,6 +42,10 @@ VERSION = 1
 NONE = 255
 SLOTS = 5
 MAX_GROUPS = 255
+DRAFT_MEMORY_SIZE = 1024  # GameRules: the draft memory is 1,024 bytes
+EXTRAS_TAG = 0xE7  # marks the optional extras section
+UNREACHED = 65535  # walking distance for a group we can't reach
+MAX_CAMP_TYPE = 5  # highest CampType value (Golem); anything else read back as unknown
 
 OFF_VERSION = 0
 OFF_SIZE_TYPE = 1
@@ -67,8 +89,15 @@ def encode(
     emblems: list[int],
     picks: list[int],
     groups: list[int],
+    walks: Optional[list[int]] = None,
+    kinds: Optional[list[list[Optional[int]]]] = None,
 ) -> bytes:
-    """Pack a plan. ``groups`` holds packed group bytes (see ``pack_group``); lists shorter than 5 are padded."""
+    """Pack a plan. ``groups`` holds packed group bytes (see ``pack_group``); lists shorter than 5 are padded.
+
+    ``walks`` / ``kinds``: per group, the walking distance from our spawn and the camp types (None = unreadable).
+    They go in the optional extras section, only when both are given for every group and everything fits in
+    DRAFT_MEMORY_SIZE. The result is never longer than DRAFT_MEMORY_SIZE.
+    """
 
     def slots(values: list[int]) -> list[int]:
         return [int(v) for v in values[:SLOTS]] + [NONE] * (SLOTS - len(values[:SLOTS]))
@@ -80,7 +109,33 @@ def encode(
     data += slots(openings) + slots(emblems) + slots(picks)
     data.append(len(groups))
     data += groups
-    return bytes(data)
+    core = bytes(data)
+    extras = encode_extras(len(groups), walks, kinds)
+    if extras is not None and len(core) + len(extras) <= DRAFT_MEMORY_SIZE:
+        return core + extras
+    return core
+
+
+def encode_extras(
+    count: int, walks: Optional[list[int]], kinds: Optional[list[list[Optional[int]]]]
+) -> Optional[bytes]:
+    """The extras section for ``count`` groups, or None if the data is missing or doesn't cover every group."""
+    if walks is None or kinds is None or len(walks) < count or len(kinds) < count:
+        return None
+    body = bytearray()
+    for walk in walks[:count]:
+        walk = min(max(int(walk), 0), UNREACHED)
+        body += bytes((walk & 0xFF, walk >> 8))
+    for group in kinds[:count]:
+        if len(group) > 255:
+            return None
+        body.append(len(group))
+        body += bytes(
+            sorted(NONE if kind is None or not 0 <= int(kind) <= MAX_CAMP_TYPE else int(kind) for kind in group)
+        )
+    if len(body) > 0xFFFF:
+        return None
+    return bytes((EXTRAS_TAG, len(body) >> 8, len(body) & 0xFF)) + bytes(body)
 
 
 def draft_pick_for(champion_type: int) -> int:
@@ -109,6 +164,37 @@ class MapPlan:
         self.backup_altar: Optional[cambc.Vec2] = self._position(OFF_BACKUP)
         self.group_count: int = data[OFF_COUNT]
         self.picks: list[int] = [p for p in data[OFF_PICKS : OFF_PICKS + SLOTS] if p != NONE]
+        # Optional extras (see the module docstring): None when absent or damaged. Camp types are sorted tuples
+        # of CampType values, with NONE (255) for a camp the draft couldn't read.
+        self.spawn_walks: Optional[list[int]] = None
+        self.group_kinds: Optional[list[tuple[int, ...]]] = None
+        self._read_extras()
+
+    def _read_extras(self) -> None:
+        """Fill spawn_walks / group_kinds from the extras section; leave them None unless it checks out exactly."""
+        data, count = self.data, self.group_count
+        start: int = OFF_GROUPS + count
+        if len(data) < start + 3 or data[start] != EXTRAS_TAG:
+            return
+        end: int = start + 3 + (data[start + 1] << 8 | data[start + 2])
+        # The engine pads draft memory with zeros to DRAFT_MEMORY_SIZE [measured]: allow that, nothing else.
+        if end > len(data) or data.count(0, end) != len(data) - end:
+            return  # truncated, or trailing bytes we don't understand: don't trust any of it
+        at: int = start + 3
+        if at + 2 * count > end:
+            return
+        walks: list[int] = memoryview(data[at : at + 2 * count]).cast("H").tolist()  # little-endian, one call
+        at += 2 * count
+        kinds: list[tuple[int, ...]] = []
+        for _ in range(count):
+            nxt: int = at + 1 + data[at] if at < end else end + 1
+            if nxt > end:
+                return
+            kinds.append(tuple(data[at + 1 : nxt]))
+            at = nxt
+        if at != end:
+            return
+        self.spawn_walks, self.group_kinds = walks, kinds
 
     def _position(self, offset: int) -> Optional[cambc.Vec2]:
         x, y = self.data[offset], self.data[offset + 1]
@@ -118,6 +204,14 @@ class MapPlan:
         if not 0 <= index < self.group_count:
             return ZONE_UNREACHABLE  # unknown group: unreachable, tier 0, not late only
         return self.data[OFF_GROUPS + index]
+
+    def zones_and_late(self, count: int) -> tuple[list[int], list[bool]]:
+        """zone() and late_only() for groups 0..count-1 in one pass (cheaper than a method call per group)."""
+        packed: bytes = self.data[OFF_GROUPS : OFF_GROUPS + min(count, self.group_count)]
+        missing: int = count - len(packed)
+        zones: list[int] = [value & 3 for value in packed] + [ZONE_UNREACHABLE] * missing
+        late: list[bool] = [value & 32 != 0 for value in packed] + [False] * missing
+        return zones, late
 
     def zone(self, index: int) -> int:
         return self._group(index) & 3

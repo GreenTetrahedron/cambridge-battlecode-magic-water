@@ -152,6 +152,7 @@ def analyse_map(size: int) -> dict:
 
     zones, scores, late, near = [], [], [], []
     kinds, side_kinds = [], []
+    group_kinds_list: list[list[Optional[int]]] = []  # per group, as plain ints for the plan's extras
     for group in gm.camp_groups():
         camps = group.camps()
         group_kinds = [camp.kind() for camp in camps]
@@ -166,6 +167,7 @@ def analyse_map(size: int) -> dict:
         scores.append((gems + gold / GOLD_PER_GEM) / (to_us + health / CAMP_DAMAGE_PER_TURN + 1))
         late.append(C.MONOLITH in group_kinds)
         near.append(to_us)
+        group_kinds_list.append([int(kind) for kind in group_kinds])
         kinds += group_kinds
         if zone in (ZONE_OWN, ZONE_MIDDLE):
             side_kinds += group_kinds
@@ -192,6 +194,10 @@ def analyse_map(size: int) -> dict:
         # "starved" but 80% clusters, and Mite opens Prospector there); Jungle on monster-heavy sides.
         "emblem": map_plan.PROSPECTOR if cluster_heavy(side_kinds, PROSPECTOR_SHARE) else map_plan.JUNGLE,
         "groups": [map_plan.pack_group(zones[i], tiers[i], late[i]) for i in range(len(zones))],
+        # Extras for the champions' first turn (map_plan docstring): saves them reading every camp's type and
+        # a full-map walk. Same walls as their own search: terrain plus the enemy spawn.
+        "walks": near,
+        "kinds": group_kinds_list,
     }
 
 
@@ -203,8 +209,8 @@ def analysis() -> dict:
     return _analysis
 
 
-def memory_for(picks: list[int]) -> bytes:
-    """The draft memory for our picks so far."""
+def memory_for(picks: list[int], extras: bool = True) -> bytes:
+    """The draft memory for our picks so far. ``extras=False`` leaves out the optional extras section."""
     found = analysis()
     size = cambc.draft.team_size()
     return map_plan.encode(
@@ -216,6 +222,8 @@ def memory_for(picks: list[int]) -> bytes:
         [found["emblem"]] * size,
         picks,
         found["groups"],
+        found["walks"] if extras else None,
+        found["kinds"] if extras else None,
     )
 
 
@@ -247,4 +255,15 @@ def play() -> None:
     picked = pick_next(chosen)
     if picked is not None:
         chosen.append(picked)
-    cambc.draft_memory.submit(memory_for(chosen))
+    submit_plan(chosen)
+
+
+def submit_plan(chosen: list[int]) -> None:
+    """Write the plan to draft memory. If the engine refuses the full plan, fall back to the core plan alone:
+    champions then read the extras' facts from the engine, but keep the altars, openings and zones."""
+    try:
+        cambc.draft_memory.submit(memory_for(chosen))
+        return
+    except cambc.Error as error:
+        print(f"draft memory refused the full plan ({error}); writing the core plan only", flush=True)
+    cambc.draft_memory.submit(memory_for(chosen, extras=False))

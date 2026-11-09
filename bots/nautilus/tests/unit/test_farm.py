@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest import mock
 
+import bot
 from bot import Bot
 from cambc import Vec2, World, game_map
 
@@ -212,14 +213,16 @@ def test_walk_to_a_group_is_to_its_nearest_tile() -> None:
     assert b.walks == [5, 5]
 
 
-def test_ward_reach_is_the_chebyshev_distance_to_the_nearest_camp_tile() -> None:
-    world = farm_world()
-    world.add_camp_group([(6, 1), (7, 2), (8, 3)])
+def test_ward_goes_on_the_tile_in_reach_closest_to_our_camp() -> None:
+    world = farm_world(me_at=(1, 1))
+    world.add_camp_group([(12, 6), (13, 6)])
     b = Bot()
     b.farm_camps()
-    reach = b.reach_of(0)
-    tiles = b.group_tiles[0]
-    for y in range(world.height):
-        for x in range(world.width):
-            here = Vec2(x, y)
-            assert reach[y * world.width + x] == min(here.chebyshev_distance(tile) for tile in tiles)
+    assert b.target == 0
+    b.ward_ready_since = world.round - bot.WARD_BUSH_WAIT  # waited long enough for a bush
+    b.place_ward()
+    me = world.me_champion()
+    placed = world.ward_placements()[-1][1]
+    best = min(Vec2(x, y).chebyshev_distance(Vec2(12, 6)) for x in range(me.pos.x - 2, me.pos.x + 3)
+               for y in range(max(0, me.pos.y - 2), me.pos.y + 3))
+    assert placed.chebyshev_distance(Vec2(12, 6)) == best

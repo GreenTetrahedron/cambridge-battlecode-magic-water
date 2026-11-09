@@ -1,0 +1,225 @@
+"""Bot.farm_camps: attack, walk to camps, respawn bookkeeping, capture holding."""
+
+from __future__ import annotations
+
+from unittest import mock
+
+from bot import Bot
+from cambc import Vec2, World, game_map
+
+
+def farm_world(me_at=(1, 1), width=16, height=8) -> World:
+    world = World(width=width, height=height)
+    world.act_as(world.add_ally(me_at))
+    return world
+
+
+def test_attacks_a_camp_in_range_without_moving() -> None:
+    world = farm_world()
+    group = world.add_camp_group([(2, 2)])
+    assert Bot().farm_camps() is True
+    assert world.moves() == []
+    assert world.attacks() == [(0, int(group.camps()[0]))]
+
+
+def test_walks_towards_camps_out_of_range() -> None:
+    world = farm_world()
+    world.add_camp_group([(4, 1)])
+    assert Bot().farm_camps() is True
+    assert world.me_champion().pos == Vec2(2, 1) or world.me_champion().pos.x == 2
+
+
+def test_walks_towards_camps_it_has_never_seen() -> None:
+    world = farm_world()
+    world.add_camp_group([(14, 1)])  # outside vision: still a goal to explore
+    assert Bot().farm_camps() is True
+    assert world.me_champion().pos.x == 2
+
+
+def test_nothing_to_farm_returns_false() -> None:
+    world = farm_world()
+    assert Bot().farm_camps() is False
+    assert world.actions == []
+
+
+def test_camp_layout_is_scanned_only_once() -> None:
+    world = farm_world()
+    world.add_camp_group([(10, 1)])
+    b = Bot()
+    with mock.patch.object(game_map, "camp_groups", wraps=game_map.camp_groups) as spy:
+        b.farm_camps()
+        world.act_as(world.me_champion())
+        b.farm_camps()
+    assert spy.call_count == 1
+
+
+def test_skips_a_respawning_group_and_remembers_it_out_of_sight() -> None:
+    world = farm_world(me_at=(5, 1))
+    respawning = world.add_camp_group([(3, 1)])
+    world.add_camp_group([(12, 1)])
+    respawning.set_respawning(timer=20)
+    b = Bot()
+
+    b.farm_camps()
+    assert world.me_champion().pos.x == 6  # heads for the live group, away from the respawning one
+    assert b.respawn_at == {0: world.round + 20}
+
+    # Later the respawning group is out of sight but its timer has not run out: still skipped.
+    world.vision_radius = 0
+    world.round += 5
+    world.act_as(world.me_champion())
+    b.farm_camps()
+    assert world.me_champion().pos.x == 7
+
+
+def test_respawned_group_becomes_a_goal_again() -> None:
+    world = farm_world(me_at=(5, 1))
+    group = world.add_camp_group([(3, 1)])
+    group.set_respawning(timer=2)
+    b = Bot()
+    b.farm_camps()
+    world.vision_radius = 0
+    world.round += 3  # timer expired
+    world.act_as(world.me_champion())
+    b.farm_camps()
+    assert world.me_champion().pos.x == 4
+
+
+def test_holds_position_while_standing_on_a_camp_spawn_tile() -> None:
+    world = farm_world(me_at=(3, 1))
+    group = world.add_camp_group([(3, 1), (8, 1)])
+    for camp in group.camps():
+        camp.alive = False  # cleared; standing on the spawn tile captures the reward
+    assert Bot().farm_camps() is True
+    assert world.moves() == []
+
+
+def test_does_not_mutate_cached_spawn_tiles() -> None:
+    world = farm_world(me_at=(5, 1))
+    a = world.add_camp_group([(3, 1)])
+    world.add_camp_group([(12, 1)])
+    a.set_respawning(timer=20)
+    before = [g.spawn_tiles().copy() for g in game_map.camp_groups()]
+    b = Bot()
+    b.farm_camps()
+    assert [g.spawn_tiles() for g in game_map.camp_groups()] == before
+
+
+# ======================================================================= blocked respawns (00corners freeze)
+
+
+def test_steps_off_a_respawn_it_is_blocking() -> None:
+    """Timer 0 = 'blocked by an occupied spawn tile'. We must move off, not hold forever."""
+    world = farm_world(me_at=(3, 1))
+    group = world.add_camp_group([(3, 1)])
+    group.set_respawning(timer=0)
+    b = Bot()
+    assert b.farm_camps() is True
+    [(_, start, end)] = world.moves()
+    assert start == Vec2(3, 1) and end != Vec2(3, 1)
+    assert not group.spawn_tiles().is_set(end)
+    assert b.respawn_at[0] > world.round  # still counted as respawning
+
+
+def test_does_not_walk_onto_a_respawning_tile() -> None:
+    world = farm_world(me_at=(2, 1))
+    group = world.add_camp_group([(3, 1)])
+    group.set_respawning(timer=1)
+    Bot().farm_camps()
+    assert world.me_champion().pos != Vec2(3, 1)
+
+
+def test_does_not_wait_for_an_ally_blocking_a_respawn() -> None:
+    world = farm_world(me_at=(1, 1))
+    blocked = world.add_camp_group([(4, 1)])
+    blocked.set_respawning(timer=0)
+    world.add_ally((4, 1))  # teammate standing on the tile, blocking it
+    world.add_camp_group([(1, 5)])
+    assert Bot().farm_camps() is True
+    assert len(world.moves()) == 1
+
+
+def test_holds_on_a_reward_available_tile() -> None:
+    world = farm_world(me_at=(3, 1))
+    world.add_camp_group([(3, 1)]).set_reward_available()
+    assert Bot().farm_camps() is True
+    assert world.moves() == []
+
+
+def test_approaches_a_live_camp_without_standing_on_empty_spawn_tiles() -> None:
+    world = farm_world(me_at=(1, 1))
+    group = world.add_camp_group([(3, 1), (4, 1)])
+    group.camps()[0].alive = False  # (3, 1) empty, (4, 1) still has a camp
+    Bot().farm_camps()
+    assert world.me_champion().pos != Vec2(3, 1)
+
+
+def walk(world: World, b: Bot, turns: int) -> list[Vec2]:
+    """Run ``turns`` farm turns; return where we stood after each."""
+    me = world.me_champion()
+    trail = []
+    for _ in range(turns):
+        world.round += 1
+        world.act_as(me)
+        b.farm_camps()
+        trail.append(me.pos)
+    return trail
+
+
+def test_paths_around_a_respawning_tile_on_the_way_to_the_next_camp() -> None:
+    """00corners round 1309: the route to the next camp crossed the just-captured camp's tile,
+    and the champion shuffled on/off it until it respawned."""
+    world = World(width=13, height=13)
+    world.vision_radius = 8
+    world.act_as(world.add_ally((3, 3)))
+    world.add_camp_group([(6, 6)]).set_respawning(timer=50)
+    world.add_camp_group([(9, 9)])
+    trail = walk(world, Bot(), 12)
+    assert Vec2(6, 6) not in trail
+    assert max(trail[-1].x, trail[-1].y) >= 8  # reached the live camp
+
+
+def test_steps_off_a_blocked_tile_towards_the_goal() -> None:
+    world = World(width=13, height=13)
+    world.vision_radius = 8
+    world.act_as(world.add_ally((6, 6)))
+    world.add_camp_group([(6, 6)]).set_respawning(timer=0)
+    world.add_camp_group([(10, 6)])
+    trail = walk(world, Bot(), 6)
+    assert trail[0].x == 7  # off the tile and closer to the live camp
+    assert Vec2(6, 6) not in trail
+
+
+# ============================================== fuel shortcuts (same answers, fewer engine calls)
+
+
+def test_camps_out_of_attack_range_are_not_read() -> None:
+    """Reading every visible camp costs ~70k fuel plus ~40k per camp: skip it when none could be hit."""
+    world = farm_world()
+    world.add_camp_group([(6, 1)])
+    b = Bot()
+    with mock.patch("cambc.vision.camps", side_effect=AssertionError("read camps with nothing in range")):
+        assert b.farm_camps() is True
+    assert world.me_champion().pos.x == 2  # still walked towards it
+
+
+def test_walk_to_a_group_is_to_its_nearest_tile() -> None:
+    world = farm_world(me_at=(1, 1))
+    world.add_camp_group([(6, 1), (7, 1), (8, 1), (9, 1)])  # a line of camps
+    world.add_camp_group([(1, 6)])
+    b = Bot()
+    b.farm_camps()
+    assert b.walks == [5, 5]
+
+
+def test_ward_reach_is_the_chebyshev_distance_to_the_nearest_camp_tile() -> None:
+    world = farm_world()
+    world.add_camp_group([(6, 1), (7, 2), (8, 3)])
+    b = Bot()
+    b.farm_camps()
+    reach = b.reach_of(0)
+    tiles = b.group_tiles[0]
+    for y in range(world.height):
+        for x in range(world.width):
+            here = Vec2(x, y)
+            assert reach[y * world.width + x] == min(here.chebyshev_distance(tile) for tile in tiles)

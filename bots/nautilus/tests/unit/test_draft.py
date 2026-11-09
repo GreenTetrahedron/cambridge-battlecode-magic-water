@@ -294,3 +294,34 @@ def test_three_pick_cluster_heavy_map_still_opens_prospector() -> None:
     plan = drafted_plan(world)
     assert plan.map_type == map_plan.MAP_STARVED
     assert all(plan.first_emblem(slot) == map_plan.PROSPECTOR for slot in range(3))
+
+
+# ---- plan extras: what the champions' first turn reads instead of the engine
+
+
+def test_plan_carries_camp_types_and_spawn_walks_per_group() -> None:
+    plan = drafted_plan(lane_world())
+    assert plan.group_kinds == [(int(C.ELK),), (int(C.WOLF),), (int(C.GEM_CLUSTER),), (int(C.MONOLITH),),
+                                (int(C.GEM_CLUSTER), int(C.GEM_CLUSTER))]
+    assert plan.spawn_walks is not None
+    assert plan.spawn_walks[0] == 3 and plan.spawn_walks[4] == 6  # nearest camp of each group from x = 0
+
+
+def test_refused_full_plan_falls_back_to_the_core_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    import cambc
+
+    world = lane_world()
+    real_submit = type(cambc.draft_memory).submit
+    calls: list[int] = []
+
+    def picky_submit(self, data) -> None:
+        calls.append(len(data))
+        if len(calls) == 1:
+            raise cambc.Error(19, "Draft memory write out of range.")
+        real_submit(self, data)
+
+    monkeypatch.setattr(type(cambc.draft_memory), "submit", picky_submit)
+    draft.play()
+    assert len(calls) == 2 and calls[1] < calls[0]
+    plan = map_plan.decode(world.draft_memory)
+    assert plan is not None and plan.group_count == 5 and plan.group_kinds is None

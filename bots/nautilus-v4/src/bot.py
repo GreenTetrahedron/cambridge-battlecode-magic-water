@@ -1,0 +1,1117 @@
+"""Champion decisions. main.py dispatches here after the draft.
+"""
+
+from __future__ import annotations  # annotations are never evaluated -> zero fuel cost
+
+import contextlib
+import operator
+from typing import TYPE_CHECKING, Optional
+
+import cambc
+import casting
+import farming
+import map_plan
+import shopping
+from cambc import game_map
+
+if TYPE_CHECKING:  # only seen by editors / type checkers, never run in the sandbox
+    from collections.abc import Callable
+
+    from cambc import Bitboard, Camp, Champion, Unit, Vec2
+    from cambc.game_map import CampGroup, CampGroupState
+
+    # Cached result of the one-off camp scan:
+    # (union of every spawn tile, [(group, that group's spawn tiles), ...])
+    CampLayout = tuple[Bitboard, list[tuple[CampGroup, Bitboard]]]
+
+Team, Item = cambc.Team, cambc.ItemType
+
+# Tributes (mite-analysis.md section 4): bank small and often at the altar on our side.
+DEPOSIT_THRESHOLD: int = 45            # carrying this many: walk to our home altar from anywhere
+NEAR_ALTAR_THRESHOLD: int = 15         # carrying this many and a home-side altar is close: bank now
+NEAR_ALTAR_RANGE: int = 8              # "close" for NEAR_ALTAR_THRESHOLD
+MID_BAG_THRESHOLD: int = 25            # carrying this many and a home-side altar within MID_BAG_RANGE: bank
+MID_BAG_RANGE: int = 20                # (Mite banks 17-25 gems even 9-25 tiles from the altar)
+BANK_UNDER_FIRE_HEALTH: float = 0.6    # banking with at least this share of health: don't back off from enemies
+
+RESCORE_ROUNDS: int = 25        # re-check our farming target this often
+SWITCH_FACTOR: float = 1.5      # only switch target for a group this much better (no flip-flopping)
+STUCK_TURNS: int = 5            # this many turns without moving or attacking: give the target up
+GIVE_UP_ROUNDS: int = 20        # ...and leave that group alone for this long
+BLOCKED_RESPAWN_GUESS: int = 10 # a respawn held up by someone standing on it: assume it takes this long
+
+RECALL_HEALTH_FRACTION: float = 0.45  # below this share of max health: go home and heal (section 6)
+RECALL_GOLD: int = 100                # nothing to farm and this much gold: go home and shop (section 10)
+THREAT_RADIUS: int = 5                # awake camps this close can hit us (Monolith range is 5)
+SHOP_MIN_GOLD: int = 30               # a shard costs 30: don't look at the shop with less
+
+# Fighting (section 7): fight with numbers, near home; otherwise farm, and back off when outnumbered.
+ENGAGE_RADIUS: int = 8                # allies this close count towards a fight
+LOW_TARGET_HITS: int = 2              # an enemy we can kill in this many basic attacks is worth a fight alone
+DANGER_RADIUS: int = 5                # outnumbered and an enemy this close: back off (spells reach 4 tiles)
+FIGHT_HEALTH: float = 0.5             # only champions with at least this share of health count / start a fight
+CHASE_RANGE: int = 4                  # never chase an enemy further away than this (it pulls us into its team)
+CHASE_SHARE: float = 2 / 3            # never chase onto tiles in the enemy third
+
+# Spawn camping (seen on 00interlock): our spawn heals us every turn, so fight from it.
+SPAWN_GUARD_RADIUS: int = 4           # enemies this close to us while we stand on our spawn are campers
+SALLY_HEALTH: float = 0.6             # step off the spawn to fight only with at least this share of health
+
+WARD_BUSH_WAIT: int = 8               # with no bush in reach, wait this many rounds before warding open ground
+
+
+
+def distance(a: Vec2, b: Vec2) -> int:
+    """Chebyshev distance: diagonals count as one step (same metric as ranges)."""
+    return a.chebyshev_distance(b)
+
+
+def tiles_around(position: Vec2, radius: float) -> Bitboard:
+    """Bitboard of every tile within Chebyshev ``radius`` of ``position``."""
+    tiles: Bitboard = cambc.Bitboard()
+    tiles.draw_chebyshev(position, radius)
+    return tiles
+
+
+def blocked_tiles() -> Bitboard:
+    """Tiles we cannot step onto right now (our own tile is left free)."""
+    # Cached terrain plus what we see now; ``|`` makes a new board, so the cache is never touched.
+    blocked: Bitboard = (static_blocked_tiles() | cambc.vision.champion_tiles()
+                         | cambc.vision.camp_tiles() | cambc.vision.teleport_tiles())
+    blocked.set(cambc.me().position(), False)
+    return blocked
+
+
+def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
+                         caster: Optional[casting.Caster] = None, dash_far: int = 0) -> bool:
+    """Take one step towards the nearest set tile in ``goals``.
+
+    ``avoid``: extra tiles treated as walls (e.g. camp spawn tiles waiting to respawn, which we
+    must not step on). Our own tile is never avoided, so we can always step off it.
+    ``caster``: with a dash ready and the goals further than ``dash_far``, dash along the same walk field
+    first (two free tiles: a dash doesn't use the walk), then step.
+    Returns True if we actually moved. ``goals`` is masked in place.
+    """
+    me: Champion = cambc.me()
+    origin: Vec2 = me.position()
+
+    # If cannot move or already on a target tile
+    if not me.can_move() or goals.is_set(origin):
+        return False
+
+    # Only free goals or occupied camp tiles can seed the field.
+    blocked: Bitboard = blocked_tiles()
+    if avoid is not None:
+        blocked |= avoid
+        blocked.set(origin, False)
+    goals &= (~blocked | cambc.vision.camp_tiles())
+    if goals.is_empty():
+        return False
+    # A dash is worth looking at only when ready and the goals aren't close (Chebyshev, no field needed).
+    dashing: bool = (caster is not None and caster.has(casting.DASH) is not None
+                     and (goals & tiles_around(origin, dash_far)).is_empty())
+    # The SDK's move_towards knows nothing about ``avoid``, so only shortcut without it.
+    if not dashing and avoid is None and goals.count() == 1 and not blocked.is_set(goals.positions()[0]):
+        return try_move(lambda: me.move_towards(goals.positions()[0]))
+
+    # Expand from the goals until our current tile is reached.
+    # compute_to(walls, roots, destinations, visited)
+    field: cambc.DistanceField = cambc.DistanceField()
+    field.compute_to(blocked & ~goals, goals, tiles_around(origin, 0), cambc.Bitboard())
+
+    dashed: bool = False
+    if dashing and caster is not None:
+        dashed = dash_along(field, origin, blocked, caster)
+        if dashed:
+            origin = me.position()
+            if goals.is_set(origin):
+                return True
+
+    # Choose a reachable step with a smaller distance to the goal.
+    reachable: Bitboard = blocked.reachable_tiles(origin, me.base_stats().base_move_speed)
+    step: Vec2 = min([origin, *reachable.positions()], key=field.get)
+    return (step != origin and try_move(lambda: me.move_absolute(step))) or dashed
+
+
+def dash_along(field: cambc.DistanceField, origin: Vec2, blocked: Bitboard, caster: casting.Caster) -> bool:
+    """Dash to the free tile two steps closer along ``field`` (a walk field towards our goals). Every tile two
+    steps closer than us was reached by the search, so the field is valid there."""
+    here: int = field.get(origin)
+    if here >= farming.UNREACHED or here < 3:
+        return False
+    steps = field.export_linear_buffer()
+    width: int = game_map.width()
+    options: list[tuple[int, Vec2]] = []
+    for tile in (tiles_around(origin, 2) & ~blocked).positions():
+        left: int = steps[tile.y * width + tile.x]
+        if left <= here - 2:
+            options.append((left, tile))
+    options.sort(key=operator.itemgetter(0))
+    return caster.dash_to([tile for _, tile in options])
+
+
+def try_move(move: Callable[[], bool]) -> bool:
+    """Run a move; a tile the engine knows is occupied (but our vision missed) just means no move."""
+    try:
+        return move()
+    except cambc.Error:
+        return False
+
+
+# [the engine's wall board it was built from, the static board]. The engine hands out the same terrain board
+# objects all game, so the cache is rebuilt only when the map itself changes (a new map in tests).
+_static_blocked: list = []
+
+
+def static_blocked_tiles() -> Bitboard:
+    """Terrain we can never walk on: walls, holes, altars and the enemy spawn. Cached: never mutate it."""
+    walls: Bitboard = game_map.walls()
+    if not _static_blocked or _static_blocked[0] is not walls:
+        _static_blocked[:] = [walls, walls | game_map.holes() | game_map.altars()
+                              | game_map.spawn_region(Team.ENEMY)]
+    return _static_blocked[1]
+
+
+def nearest_altar(altars: Bitboard) -> Optional[Vec2]:
+    """Altar in ``altars`` with the shortest walking route to a tile next to it.
+
+    Uses terrain only (units move, so they are ignored here). Falls back to the
+    Chebyshev-nearest altar if none can be reached by walking.
+    """
+    candidates: list[Vec2] = altars.positions()
+    if not candidates:
+        return None
+
+    origin: Vec2 = cambc.me().position()
+    if len(candidates) == 1:
+        return candidates[0]
+
+    # Tiles we could stand on to tribute: the ring of radius 1 around every altar.
+    walls: Bitboard = static_blocked_tiles()
+    approach: Bitboard = cambc.Bitboard()
+    altar: Vec2
+    for altar in candidates:
+        approach |= tiles_around(altar, 1)
+    approach &= ~walls
+
+    # One search outward from us; it stops once the approach ring is reached.
+    field: cambc.DistanceField = cambc.DistanceField()
+    visited: Bitboard = cambc.Bitboard()
+    field.compute_to(walls, tiles_around(origin, 0), approach, visited)
+    approach &= visited
+
+    best: Optional[Vec2] = None
+    best_cost: int = 1 << 30
+    for altar in candidates:
+        ring: list[Vec2] = (tiles_around(altar, 1) & approach).positions()
+        if ring:
+            cost: int = min(field.get(tile) for tile in ring)
+            if cost < best_cost:
+                best, best_cost = altar, cost
+
+    if best is None:  # nothing reachable on foot: just pick the closest as the crow flies
+        best = min(candidates, key=lambda a: distance(origin, a))
+    return best
+
+
+def is_safe_to_recall() -> bool:
+    """Recall is cancelled by any damage, so only start it with no visible threat nearby."""
+    me: Champion = cambc.me()
+    if get_visible_enemies():
+        return False
+    return (cambc.vision.awake_camp_tiles() & tiles_around(me.position(), THREAT_RADIUS)).is_empty()
+
+
+def ready_allies(me: Champion, radius: int, health_share: float) -> int:
+    """Visible allies (not us) within ``radius`` with at least ``health_share`` of their health."""
+    position: Vec2 = me.position()
+    count: int = 0
+    for ally in cambc.vision.champions(Team.ALLY):
+        try:
+            if (int(ally) != int(me) and distance(position, ally.position()) <= radius
+                    and ally.health() >= health_share * ally.max_health()):
+                count += 1
+        except cambc.Error:
+            continue  # left vision mid-turn
+    return count
+
+
+def located(units: list[Champion]) -> list[tuple[Champion, Vec2]]:
+    """(unit, tile) for each unit we can still read.
+
+    A unit that died or left vision earlier this turn (often to our own attack) makes the engine raise
+    "Unit is not in vision" from position() or health(), even when is_visible() said True, so read once here.
+    """
+    found: list[tuple[Champion, Vec2]] = []
+    for unit in units:
+        try:
+            if unit.is_visible():
+                found.append((unit, unit.position()))
+        except cambc.Error:
+            continue
+    return found
+
+
+def health_or(unit: Unit, default: float) -> float:
+    """The unit's health, or ``default`` if the engine can no longer read it this turn."""
+    try:
+        return unit.health()
+    except cambc.Error:
+        return default
+
+
+def get_visible_enemies() -> list[Champion]:
+    """Enemy champions we can see. Teams are relative (we are always ALLY), so no lookup of our own team."""
+    return cambc.vision.champions(Team.ENEMY)
+
+
+def attack_first_in_range(targets: list[Camp] | list[Champion]) -> bool:
+    """Basic-attack the weakest visible target in range. Returns True if we attacked.
+
+    ``targets`` is sorted in place.
+    """
+    # Compute the attack mask once, rather than once per visible target.
+    me: Champion = cambc.me()
+    if not targets or not me.can_attack():
+        return False
+    attack_tiles: Bitboard = me.attack_tiles()
+
+    # Target weakest opponent first, make actual priority later
+    # health() raises for units that died or left vision mid-turn, so those sort last (and are skipped below).
+    targets.sort(key=lambda x: health_or(x, 1 << 30))
+
+    target: Unit
+    for target in targets:
+        # The engine can still refuse (a unit left vision, or we can't act after a step): no attack, not a crash.
+        try:
+            if target.is_visible() and attack_tiles.is_set(target.position()) and target.health() > 0:
+                me.attack(target)
+                return True
+        except cambc.Error:
+            return False
+
+    return False
+
+
+_damage_cut_emblems: list[tuple[list[int], float]] = []
+
+
+def damage_cut_emblems() -> list[tuple[list[int], float]]:
+    """(item indices of a family's three emblems, share of camp damage left): Jungle 0.7, Durability 0.9."""
+    if not _damage_cut_emblems:
+        for family, cut in (("JUNGLE", 0.7), ("DURABILITY", 0.9)):
+            stats = ("STRENGTH", "FOCUS", "HEALTH")
+            _damage_cut_emblems.append(([int(getattr(Item, f"{family}_EMBLEM_OF_{stat}")) for stat in stats], cut))
+    return _damage_cut_emblems
+
+
+def camp_kinds(group: CampGroup) -> list:
+    """Camp types in a group; a camp whose type can't be read counts as unknown (None)."""
+    kinds: list = []
+    for camp in group.camps():
+        try:
+            kinds.append(camp.kind())
+        except Exception:  # noqa: BLE001 - unreadable camp type: score it as an unknown camp
+            kinds.append(None)
+    return kinds
+
+
+class Bot:
+    # Per-champion state survives between turns.
+    shop_order: Optional[list[tuple[int, str]]]  # emblems to complete, in order (see shopping.py)
+    shop_stack: int                     # family stacked once shop_order is done (Bruiser or Power)
+    shop_items: list[tuple[int, str]]   # every (family, stat) we may buy: shop_order plus the stack cycle
+    spawn_fields: Optional[tuple[cambc.DistanceField, cambc.DistanceField]]  # walk from our / their spawn
+    going_home: bool                    # too hurt to fight near enemies: head home to heal (see retreat)
+    ward_ready_since: Optional[int]     # round our ward charge came back (we wait a little for a bush)
+    camp_layout: Optional[CampLayout]   # filled once by farm_camps, see CampLayout above
+    respawn_at: dict[int, int]          # camp group index -> round number it respawns
+    focused_altar: Optional[Vec2]       # altar we are heading to / tributing at. None when not depositing
+    retreating: bool                    # this turn we were going home (recall / walk / heal on spawn)
+    respawn_blockers: Bitboard          # last farm scan: spawn tiles of visible respawning groups (keep off)
+    target: Optional[int]               # camp group index we are farming (claimed in shared memory)
+    target_round: int                   # round we last chose or re-checked the target
+    opened: bool                        # the draft's opening target has been tried
+    stuck_turns: int                    # turns in a row we neither moved nor attacked while farming
+    avoid_until: dict[int, int]         # group index -> round until which we leave it alone
+    group_rewards: Optional[list[tuple[int, float]]]   # per group: (health, value), read once
+    group_kinds: list[list]             # per group: camp types, read once
+    group_mix: list[tuple]              # per group: its camp types as sorted ints (groups alike share dangers)
+    walks: list[int]                    # walking distance to each group at the last scoring
+    # Fuel: a list lookup costs ~1k fuel here and an engine call several k, so what never changes is kept.
+    allies: Optional[list[Champion]]    # allied champions sorted by id (the roster never changes)
+    rank: Optional[int]                 # our claim byte (see farming.ally_rank); valid once allies is set
+    group_tiles: list[list[Vec2]]       # per group: its spawn tiles, read with camp_layout
+    group_cells: list[list[int]]        # per group: row-major indices of those tiles (for distance buffers)
+    group_reads: list[Callable]         # per group: reads its tiles' values from a buffer in one call
+    cell_group: dict[int, int]          # row-major index of a camp spawn tile -> its group
+    group_reach: dict[int, memoryview]  # group -> Chebyshev distance of every tile to it (wards), made on use
+    map_width: int
+    zones: list[int]                    # per group: map-plan zone, read with group_rewards
+    late: list[bool]                    # per group: only farm late (monoliths), read with group_rewards
+    dangers_for: Optional[tuple[float, float, float]]  # (damage, damage-taken factor, max health) of the caches below
+    dangers: list[float]                # per group: damage it deals us while we clear it
+    parties: list[Optional[int]]        # per group: champions needed to clear it (farming.party_size)
+    home_altar_board: Optional[Bitboard]  # home_altars(), made once (never mutate it)
+    caster: Optional[casting.Caster]    # our ability slots, read once (see casting.py)
+    melee_reach: int                    # our basic attack range, read once
+
+    def __init__(self) -> None:
+        self.shop_order = None
+        self.shop_stack = 0
+        self.shop_items = []
+        self.spawn_fields = None
+        self.going_home = False
+        self.ward_ready_since = None
+        self.camp_layout = None
+        self.respawn_at = {}
+        self.focused_altar = None
+        self.retreating = False
+        self.respawn_blockers = cambc.Bitboard()
+        self.target = None
+        self.target_round = 0
+        self.opened = False
+        self.stuck_turns = 0
+        self.avoid_until = {}
+        self.group_rewards = None
+        self.group_kinds = []
+        self.walks = []
+        self.allies = None
+        self.rank = None
+        self.group_tiles = []
+        self.group_cells = []
+        self.group_reads = []
+        self.cell_group = {}
+        self.group_reach = {}
+        self.map_width = 0
+        self.zones = []
+        self.late = []
+        self.dangers_for = None
+        self.dangers = []
+        self.parties = []
+        self.home_altar_board = None
+        self.group_mix = []
+        self.caster = None
+        self.melee_reach = 1
+
+    def roster(self) -> list[Champion]:
+        """Allied champions sorted by id, read once; also sets ``self.rank``."""
+        if self.allies is None:
+            self.allies = sorted(cambc.champions(Team.ALLY), key=int)
+            self.rank = farming.ally_rank(cambc.me(), self.allies)
+        return self.allies
+
+    def kit(self) -> casting.Caster:
+        """Our ability slots and attack range, read once."""
+        if self.caster is None:
+            me: Champion = cambc.me()
+            self.caster = casting.Caster(me)
+            self.melee_reach = me.attack_range()
+        return self.caster
+
+    def hit(self, targets: list[Camp] | list[Champion]) -> bool:
+        """Basic attack; with an attack reset ready, reset and attack again (Mite: on cooldown)."""
+        if not attack_first_in_range(targets):
+            return False
+        if self.kit().reset():
+            attack_first_in_range(targets)
+        return True
+
+    def play_turn(self) -> None:
+        me: Champion = cambc.me()
+        if not me.is_alive():
+            self.drop_target()  # dead: free our camp for the others
+            self.buy_items()    # the dead can still shop
+            return
+        if game_map.spawn_region(Team.ALLY).is_set(me.position()):
+            self.buy_items()    # every spawn visit: spend everything (section 5)
+        self.take_turn()
+        self.place_ward()
+
+    def take_turn(self) -> None:
+        """One turn of decisions."""
+        me: Champion = cambc.me()
+        self.retreating = False
+
+        # A tribute channel blocks actions so just let it finish (damage doesn't stop it), unless awake
+        # camps would kill us first: then give it up and get away. focused_altar is cleared by deposit()
+        # once the bag is empty.
+        if me.is_submitting_gems() and not self.abandon_tribute():
+            return
+
+        # Recall channel: nothing else is allowed. Damage cancels it, and next turn we re-decide.
+        if me.is_recalling():
+            self.retreating = True
+            return
+
+        # Stunned: every action would raise "Champion cannot act".
+        if me.buffs().has_stun():
+            return
+
+        # Which abilities are ready this turn (one cast per turn), then the most urgent cast: stun an enemy
+        # recalling or tributing in reach (the stun cancels it).
+        caster: casting.Caster = self.kit()
+        caster.begin_turn(me)
+        enemies: list[Champion] = get_visible_enemies()
+        if enemies and caster.has(casting.CC) is not None:
+            caster.interrupt(me, located(enemies))
+
+        # On our spawn with enemies camping it: hit back, and only go out together.
+        if game_map.spawn_region(Team.ALLY).is_set(me.position()) and self.defend_spawn():
+            self.drop_target()
+            return
+
+        # Priority 0: low health -> recall (or walk home if recalling would be interrupted)
+        if self.retreat():
+            self.retreating = True
+            self.drop_target()
+            return
+
+        # Decide on banking first: a healthy champion carrying gems to the altar doesn't back off
+        # (damage doesn't stop a tribute), otherwise an enemy camping the altar keeps us from banking.
+        self.choose_altar()
+        banking: bool = (self.focused_altar is not None
+                         and me.health() >= BANK_UNDER_FIRE_HEALTH * me.max_health())
+
+        # Priority 1: fight with numbers, or back off when outnumbered
+        if enemies and not banking and self.fight(enemies):
+            return
+        # Not fighting: still hit an enemy already in range, then carry on.
+        self.hit(enemies)
+
+        # Priority 2: deposit gems
+        if self.deposit():
+            return
+
+        # Priority 3: farm our own camp
+        if self.farm_camps():
+            return
+
+        # Nothing to farm: go home and turn our gold into items.
+        if (me.gold_count() >= RECALL_GOLD and not game_map.spawn_region(Team.ALLY).is_set(me.position())
+                and is_safe_to_recall()):
+            me.recall()
+            self.retreating = True
+
+    def abandon_tribute(self) -> bool:
+        """Cancel our tribute when we are low and awake camps are hitting us (02guardians: the altar sits among
+        monoliths; dying there loses the whole bag). Returns True if we cancelled it."""
+        me: Champion = cambc.me()
+        if me.health() >= RECALL_HEALTH_FRACTION * me.max_health():
+            return False
+        if (cambc.vision.awake_camp_tiles() & tiles_around(me.position(), THREAT_RADIUS)).is_empty():
+            return False
+        try:
+            me.cancel_submit_gems()
+        except cambc.Error:
+            return False
+        return True
+
+    def drop_target(self) -> None:
+        """Forget our farming target and release its claim."""
+        self.target = None
+        self.stuck_turns = 0
+        self.roster()
+        farming.write_claim(self.rank, None)
+
+    def retreat(self) -> bool:
+        """Go home to heal when badly hurt. Returns True if that used our turn.
+
+        - On our spawn and not at full health: stay put (spawn heals us at turn end).
+        - Below RECALL_HEALTH_FRACTION (or told to go home by fight()) and nothing threatening nearby:
+          start a recall.
+        - Same but threatened (recall would be cancelled by damage): walk towards spawn.
+        """
+        me: Champion = cambc.me()
+        health: float = me.health()
+        max_health: float = me.max_health()
+        spawn: Bitboard = game_map.spawn_region(Team.ALLY)  # cached board: copy before mutating
+
+        if spawn.is_set(me.position()):
+            self.going_home = False
+            return health < max_health
+
+        if health >= max_health * RECALL_HEALTH_FRACTION and not self.going_home:
+            return False
+
+        if is_safe_to_recall():
+            me.recall()
+            return True
+
+        # Threatened: break line of fire (dash first if we can); melee can still swing at an enemy on the way.
+        move_towards_closest(spawn.copy(), caster=self.kit())
+        attack_first_in_range(get_visible_enemies())
+        return True
+
+    def buy_items(self) -> None:
+        """Spend our gold on the next shards in our build (on spawn or while dead)."""
+        me: Champion = cambc.me()
+        gold: int = me.gold_count()
+        if gold < SHOP_MIN_GOLD:
+            return
+        if self.shop_order is None:
+            plan: Optional[map_plan.MapPlan] = map_plan.load()
+            kind = me.champion_name()
+            first: Optional[int] = plan.first_emblem(plan.slot_for(kind)) if plan is not None else None
+            self.shop_order = shopping.build_order(first, shopping.main_stat_for(kind))
+            self.shop_stack = shopping.stack_family(kind)
+            self.shop_items = self.shop_order + shopping.stack_steps(self.shop_stack)
+
+        counts: list[int] = me.item_count()
+        owned: dict[str, int] = {}
+        for family, stat in self.shop_items:
+            for name in (shopping.shard_name(family, stat), shopping.emblem_name(family, stat)):
+                owned[name] = counts[int(getattr(Item, name))]
+        cost: int = getattr(Item, shopping.shard_name(*self.shop_order[0])).cost()
+        for name, count in shopping.shopping_list(self.shop_order, owned, gold, cost, self.shop_stack):
+            item = getattr(Item, name)
+            if not me.can_buy(item, count):
+                return
+            me.buy(item, count)
+
+    def fight(self, enemies: list[Champion]) -> bool:
+        """Fight only with numbers (section 7). Returns True if that used our turn.
+
+        - Engage when we are healthy and our healthy allies near us >= visible enemies, or an enemy is low:
+          hit it, or chase it if it is close (never far, never into the enemy third).
+        - Outnumbered (or hurt) with an enemy close: back off towards our spawn.
+        - Otherwise leave the turn to farming.
+        """
+        me: Champion = cambc.me()
+        position: Vec2 = me.position()
+        healthy: bool = me.health() >= FIGHT_HEALTH * me.max_health()
+        allies: int = ready_allies(me, ENGAGE_RADIUS, FIGHT_HEALTH)
+        seen: list[tuple[Champion, Vec2]] = located(enemies)
+        if not seen:
+            return False
+        low: list[Champion] = [enemy for enemy, _ in seen
+                               if health_or(enemy, float("inf")) <= LOW_TARGET_HITS * me.strength()]
+
+        if healthy and (allies >= len(seen) or low):
+            targets: list[Champion] = low or [enemy for enemy, _ in seen]
+            self.fight_casts(me, targets, seen)
+            if self.hit(targets):
+                return True
+            # hit() sorted ``targets`` weakest first: keep that order so ties go to the weakest.
+            tiles: dict[int, Vec2] = {int(enemy): tile for enemy, tile in seen}
+            spot: Vec2 = min((tiles[int(enemy)] for enemy in targets if int(enemy) in tiles),
+                             key=lambda tile: distance(position, tile))
+            if not me.can_move() or distance(position, spot) > CHASE_RANGE or self.on_enemy_side(spot):
+                return False
+            # Chase: a dash closes two tiles without using the walk.
+            if move_towards_closest(tiles_around(spot, 1), caster=self.kit()):
+                self.hit(targets)
+                return True
+            return False
+
+        close: list[Vec2] = [tile for _, tile in seen if distance(position, tile) <= DANGER_RADIUS]
+        if close:
+            # Enemies guard our camp: give it up for a while, or we walk back into them next turn.
+            if self.target is not None and self.camp_layout is not None:
+                camp_tiles: list[Vec2] = self.group_tiles[self.target]
+                if any(distance(enemy, tile) <= DANGER_RADIUS for enemy in close for tile in camp_tiles):
+                    self.avoid_until[self.target] = cambc.round_number() + GIVE_UP_ROUNDS
+                    self.drop_target()
+            # Too hurt to fight: go home and heal instead of hovering here (retreat() walks us out of
+            # range, then recalls once nothing can hit us).
+            if not healthy:
+                self.going_home = True
+            # Kite: a dash puts two free tiles between us.
+            move_towards_closest(game_map.spawn_region(Team.ALLY).copy(), caster=self.kit())
+            attack_first_in_range(enemies)  # melee can still swing
+            return True
+        return False
+
+    def fight_casts(self, me: Champion, targets: list[Champion], seen: list[tuple[Champion, Vec2]]) -> bool:
+        """Casts before our attack in a fight we take (see casting.py): a stun or spell on the weakest target,
+        else a Heart of Ruin landing onto the most enemies, else a shield. Returns True if we cast."""
+        caster: casting.Caster = self.kit()
+        if not caster.ready:
+            return False
+        order: list[Champion] = sorted(targets, key=lambda enemy: health_or(enemy, 1 << 30))
+        tiles: dict[int, Vec2] = {int(enemy): tile for enemy, tile in seen}
+        ordered: list[tuple[Unit, Vec2]] = [(enemy, tiles[int(enemy)]) for enemy in order if int(enemy) in tiles]
+        if caster.strike(me, ordered, self.melee_reach, pvp=True):
+            return True
+        position: Vec2 = me.position()
+        if caster.landing_dash and caster.has(casting.DASH) is not None:
+            hits: Bitboard = cambc.Bitboard()
+            for _, tile in seen:
+                hits.set(tile)
+            sleeping: Bitboard = cambc.vision.camp_tiles() & ~cambc.vision.awake_camp_tiles()
+            if caster.land_dash(me, hits, sleeping, ~blocked_tiles()):
+                return True
+        near: bool = any(distance(position, tile) <= casting.SHIELD_RADIUS for _, tile in seen)
+        return caster.shield(near)
+
+    def defend_spawn(self) -> bool:
+        """We stand on our spawn (it heals us every turn) and enemies are close. Returns True if that used our turn.
+
+        - Always hit an enemy in range, even while healing (standing still to attack costs nothing).
+        - Step out to engage only when healthy and our ready champions here at least match the campers;
+          otherwise stay on the spawn, so we don't walk out one at a time and get picked off.
+        """
+        me: Champion = cambc.me()
+        position: Vec2 = me.position()
+        campers: list[Champion] = [enemy for enemy, tile in located(get_visible_enemies())
+                                   if distance(position, tile) <= SPAWN_GUARD_RADIUS]
+        if not campers:
+            return False
+
+        attacked: bool = attack_first_in_range(campers)
+        left: list[tuple[Champion, Vec2]] = located(campers)  # our hit may have killed one
+        ready: int = 0
+        if me.health() >= SALLY_HEALTH * me.max_health():
+            ready = 1 + ready_allies(me, ENGAGE_RADIUS, SALLY_HEALTH)
+        if left and ready and ready >= len(left) and me.can_move():
+            spot: Vec2 = min((tile for _, tile in left), key=lambda tile: distance(position, tile))
+            if move_towards_closest(tiles_around(spot, 1)) and not attacked:
+                attack_first_in_range([enemy for enemy, _ in left])
+        return True
+
+    def walk_from_spawns(self) -> tuple[cambc.DistanceField, cambc.DistanceField]:
+        """Walking distance from our spawn and from theirs to every tile, worked out once."""
+        if self.spawn_fields is None:
+            terrain: Bitboard = game_map.walls() | game_map.holes() | game_map.altars()
+            ally_spawn: Bitboard = game_map.spawn_region(Team.ALLY)
+            enemy_spawn: Bitboard = game_map.spawn_region(Team.ENEMY)
+            ours: cambc.DistanceField = cambc.DistanceField()
+            ours.compute(terrain | enemy_spawn, ally_spawn, cambc.Bitboard())
+            theirs: cambc.DistanceField = cambc.DistanceField()
+            theirs.compute(terrain | ally_spawn, enemy_spawn, cambc.Bitboard())
+            self.spawn_fields = ours, theirs
+        return self.spawn_fields
+
+    def on_enemy_side(self, position: Vec2) -> bool:
+        """True if ``position`` is in the enemy third by walking distance from the two spawns."""
+        ours, theirs = self.walk_from_spawns()
+        to_us, to_them = ours.get(position), theirs.get(position)
+        if to_us >= farming.UNREACHED or to_them >= farming.UNREACHED or to_us + to_them == 0:
+            return False
+        return to_us / (to_us + to_them) > CHASE_SHARE
+
+    def place_ward(self) -> None:
+        """Ward whenever the charge is back (section 8: Mite re-wards every ~14 rounds, 62% in bushes).
+
+        Prefer a bush in reach (bushes hide enemies), closest to the camp we farm; else the tile closest to it.
+        """
+        me: Champion = cambc.me()
+        if not me.is_alive() or me.is_recalling() or me.is_submitting_gems() or me.ward_cooldown() > 0:
+            self.ward_ready_since = None
+            return
+        now: int = cambc.round_number()
+        if self.ward_ready_since is None:
+            self.ward_ready_since = now
+        try:
+            spots: Bitboard = me.ward_placement_tiles()
+        except cambc.Error:
+            return  # seen once on 04mountain-pass ("Invalid metadata") although we were alive: skip this ward
+        if spots.is_empty():
+            return
+        bushes: Bitboard = spots & game_map.bushes()
+        if bushes.is_empty() and now - self.ward_ready_since < WARD_BUSH_WAIT:
+            return  # wait a little for a bush: Mite wards every ~22 rounds, mostly in bushes
+        choices: list[Vec2] = (spots if bushes.is_empty() else bushes).positions()
+        if self.target is not None and self.camp_layout is not None:
+            reach: memoryview = self.reach_of(self.target)
+            width: int = self.map_width
+            spot: Vec2 = min(choices, key=lambda p: reach[p.y * width + p.x])
+        else:
+            # No camp to watch: the bush (or tile) furthest from our spawn, i.e. towards where enemies come from.
+            ours: cambc.DistanceField = self.walk_from_spawns()[0]
+            spot = max(choices, key=lambda p: (d if (d := ours.get(p)) < farming.UNREACHED else -1))
+        with contextlib.suppress(cambc.Error):  # e.g. the tile turned out to be blocked
+            if me.place_ward(spot):
+                self.ward_ready_since = None
+
+    def reach_of(self, group: int) -> memoryview:
+        """Chebyshev distance from every tile to ``group``'s nearest spawn tile, as a row-major buffer.
+
+        An 8-way search with no walls gives exactly the Chebyshev distance. Made once per group, on use.
+        """
+        if group not in self.group_reach and self.camp_layout is not None:
+            field: cambc.DistanceField = cambc.DistanceField()
+            field.compute(cambc.Bitboard(), self.camp_layout[1][group][1].copy(), cambc.Bitboard())
+            self.group_reach[group] = field.export_linear_buffer()
+        return self.group_reach[group]
+
+    def farm_camps(self) -> bool:
+        """Farm our own camp group: pick it, claim it, walk there, clear it and capture it.
+
+        Returns True if we have a target (attacking, walking or holding a capture).
+        """
+        me: Champion = cambc.me()
+
+        # Executed once
+        # Spawn locations never change. Cache their union, then remove only groups
+        # we can currently see respawning. Keep unseen camps as exploration goals.
+        if self.camp_layout is None:
+            spawns: Bitboard = cambc.Bitboard()
+            # Find camp groups - Camps are grouped into sections, hence why theyre clustered in the map
+            groups: list[tuple[CampGroup, Bitboard]] = [
+                (group, group.spawn_tiles()) for group in game_map.camp_groups()
+            ]
+
+            # Mark each camp's position in spawns bitboard
+            for _, tiles in groups:
+                spawns |= tiles
+
+            # Store in camp_layout, with each group's tiles as a list and as row-major indices
+            self.camp_layout = spawns, groups
+            width: int = game_map.width()
+            self.map_width = width
+            self.group_tiles = [tiles.positions() for _, tiles in groups]
+            self.group_cells = [[tile.y * width + tile.x for tile in tiles] for tiles in self.group_tiles]
+            # itemgetter with several indices returns a tuple; with one, a single value: wrap it the same way.
+            self.group_reads = [operator.itemgetter(*cells) if len(cells) > 1 else operator.itemgetter(cells[0])
+                                for cells in self.group_cells]
+            self.cell_group = {cell: i for i, cells in enumerate(self.group_cells) for cell in cells}
+            self.group_reach = {}
+
+        spawns, groups = self.camp_layout
+        goals_by_group: dict[int, Bitboard] = {}  # visible groups: the tiles to walk to
+        capturing: Bitboard = cambc.Bitboard()   # spawn tiles of visible groups with a reward to capture
+        blockers: Bitboard = cambc.Bitboard()    # spawn tiles of visible groups waiting to respawn
+        visible: Bitboard = cambc.vision.visible_tiles()
+        live_camps: Bitboard = cambc.vision.camp_tiles()
+
+        # Track group states. Only a RewardAvailable group's empty spawn tiles are worth
+        # standing on: standing on a respawning group's tile blocks its respawn (timer stuck at 0).
+        now: int = cambc.round_number()
+        i: int
+        group: CampGroup
+        tiles: Bitboard
+        # Groups with a spawn tile in sight (one board AND, not one per group); the others keep what we last knew.
+        width: int = self.map_width
+        cell_group: dict[int, int] = self.cell_group
+        in_sight: set[int] = {cell_group[tile.y * width + tile.x] for tile in (spawns & visible).positions()}
+        for i in sorted(in_sight):
+            group, tiles = groups[i]
+
+            # Alive | RewardAvailable | Respawning; only readable while a spawn tile is in vision
+            state: CampGroupState = group.state()
+            if isinstance(state, game_map.CampGroupRespawning):
+                # timer 0 means "blocked by an occupied spawn tile": we can't tell for how long.
+                self.respawn_at[i] = now + (state.timer if state.timer > 0 else BLOCKED_RESPAWN_GUESS)
+                blockers |= tiles
+                continue
+
+            self.respawn_at.pop(i, None)
+            if isinstance(state, game_map.CampGroupRewardAvailable):
+                capturing |= tiles
+                goals_by_group[i] = tiles
+            else:
+                # Alive: head for the camps themselves (we stop next to them), not their empty tiles.
+                live: Bitboard = tiles & live_camps
+                goals_by_group[i] = tiles if live.is_empty() else live  # unseen camps (e.g. in a bush)
+        self.respawn_blockers = blockers
+
+        position: Vec2 = me.position()
+        target: Optional[int] = self.choose_target(now)
+        goals: Bitboard = (goals_by_group.get(target, groups[target][1]) if target is not None
+                           else cambc.Bitboard())
+
+        # Standing on a respawning group's tile blocks its respawn: step off it, towards our goal
+        # if we have one (stepping off "anywhere" can lead straight back onto it next turn).
+        if blockers.is_set(position):
+            if not move_towards_closest(goals.copy(), avoid=blockers):
+                move_towards_closest(tiles_around(position, 1) & ~spawns, avoid=blockers)
+            return True
+
+        # Standing on a capturable spawn tile = capturing its reward (needs 5 quiet rounds).
+        if capturing.is_set(position):
+            self.stuck_turns = 0
+            return True
+
+        if target is None:
+            return False
+
+        # Casts first (a dash or a spell changes what we can hit), then hit our own group's camps, plus any
+        # awake camp that is already hitting us. Sleeping camps of other groups are left alone: hitting one
+        # wakes its whole group.
+        acted: bool = self.farm_casts(me, target)
+        acted = self.hit(self.camps_to_hit(target)) or acted
+        # Walking to a far target: dash along the way (Heart of Ruin keeps its dash for the opener when close).
+        far: int = casting.OPENER_KEEP if self.kit().landing_dash else casting.TRAVEL_DASH_MIN
+        if move_towards_closest(goals.copy(), avoid=blockers, caster=self.kit(), dash_far=far):
+            self.hit(self.camps_to_hit(target))
+            acted = True
+        if not me.is_alive():
+            return True  # killed during our own turn (e.g. Ren's retaliation): nothing left to check
+
+        # Next to a live camp we can't hit this turn (e.g. ranged after moving) still counts as busy.
+        busy: bool = acted or not (goals & tiles_around(me.position(), 1) & live_camps).is_empty()
+        self.stuck_turns = 0 if busy else self.stuck_turns + 1
+        if self.stuck_turns >= STUCK_TURNS:
+            self.avoid_until[target] = now + GIVE_UP_ROUNDS
+            self.drop_target()
+        return True
+
+    def farm_casts(self, me: Champion, target: int) -> bool:
+        """Casts while farming ``target`` (see casting.py), most valuable first. Returns True if we cast.
+
+        Heart of Ruin's landing dash onto the most camps > a spell or hurting stun on the weakest camp in reach >
+        a pure stun on the camp nearest us when we or a party ally are hurt > a shield when camps are close >
+        a heal. (A dash along the walk to a far target happens in move_towards_closest.)
+        """
+        caster: casting.Caster = self.kit()
+        if not caster.ready or self.camp_layout is None:
+            return False
+        position: Vec2 = me.position()
+        group_tiles: Bitboard = self.camp_layout[1][target][1]
+        live: Bitboard = cambc.vision.camp_tiles()
+        awake: Bitboard = cambc.vision.awake_camp_tiles()
+        fair: Bitboard = (group_tiles & live) | awake  # what we may hit without waking another group
+
+        # Landing dash (Heart of Ruin) once a camp is within dash reach + landing radius (3 tiles).
+        if (caster.landing_dash and caster.has(casting.DASH) is not None
+                and not (fair & tiles_around(position, 3)).is_empty()
+                and caster.land_dash(me, fair, live & ~fair, ~(blocked_tiles() | self.respawn_blockers))):
+            return True
+
+        in_reach: Bitboard = fair & tiles_around(position, casting.SHIELD_RADIUS)
+        stun: Optional[casting.Slot] = caster.has(casting.CC)
+        # A pure stun (Cassi) is only for awake camps biting a hurt champion: don't read camps for it otherwise.
+        stun_wanted: bool = stun is not None and (stun.modifier > 0 or (
+            not (awake & in_reach).is_empty() and self.someone_hurt(me)))
+        if not in_reach.is_empty() and (caster.has(casting.DAMAGE) or caster.has(casting.AOE) or stun_wanted):
+            camps: list[tuple[Unit, Vec2]] = []
+            with contextlib.suppress(cambc.Error):
+                for camp in cambc.vision.camps():
+                    with contextlib.suppress(cambc.Error):
+                        spot: Vec2 = camp.position()
+                        if in_reach.is_set(spot):
+                            camps.append((camp, spot))
+            camps.sort(key=lambda pair: health_or(pair[0], 1 << 30))
+            if caster.strike(me, camps, self.melee_reach, pvp=False):
+                return True
+            if stun_wanted and stun is not None and stun.modifier == 0:
+                biting: list[tuple[Unit, Vec2]] = [(camp, spot) for camp, spot in camps if awake.is_set(spot)]
+                if caster.stun_attacker(me, biting, True):
+                    return True
+
+        if caster.shield(not in_reach.is_empty()):
+            return True
+        return caster.has(casting.HEAL) is not None and caster.heal(me, cambc.vision.champions(Team.ALLY))
+
+    @staticmethod
+    def someone_hurt(me: Champion) -> bool:
+        """We, or an ally next to us (a party), are below casting.HURT_SHARE of health: their camp should skip a hit."""
+        if me.health() < casting.HURT_SHARE * me.max_health():
+            return True
+        return ready_allies(me, 2, 0.0) > ready_allies(me, 2, casting.HURT_SHARE)
+
+    def camps_to_hit(self, target: int) -> list[Camp]:
+        """Visible camps of our target group, plus awake camps of any group, when one could be in attack range."""
+        me: Champion = cambc.me()
+        if self.camp_layout is None or not me.can_attack():
+            return []
+        tiles: Bitboard = self.camp_layout[1][target][1]  # camps stand on their group's spawn tiles
+        awake: Bitboard = cambc.vision.awake_camp_tiles()
+        if ((tiles | awake) & me.attack_tiles()).is_empty():
+            return []  # nothing we could hit: skip reading every visible camp (the costly part)
+        camps: list[Camp] = []
+        # A camp can leave vision after we step, or die to our own attack: the engine raises then,
+        # even from vision.camps() itself, so skip what we can't read.
+        try:
+            visible: list[Camp] = cambc.vision.camps()
+        except cambc.Error:
+            return camps
+        for camp in visible:
+            try:
+                spot: Vec2 = camp.position()
+                if tiles.is_set(spot) or awake.is_set(spot):
+                    camps.append(camp)
+            except cambc.Error:
+                continue
+        return camps
+
+    def choose_target(self, now: int) -> Optional[int]:
+        """Keep, switch or pick the camp group we farm, and claim it in shared memory."""
+        me: Champion = cambc.me()
+        claims: dict[int, list[int]] = farming.other_claims(me, self.roster())
+        rank: Optional[int] = self.rank
+        target: Optional[int] = self.target
+
+        # How many teammates claim each group. On our own target only lower-ranked ones count:
+        # higher-ranked ones yield to us once the group is full.
+        claimed: dict[int, int] = {group: len(ranks) for group, ranks in claims.items()}
+        if target is not None and target in claims:
+            claimed[target] = sum(1 for other in claims[target] if rank is None or other < rank)
+
+        # Drop a target that won't be back by the time we get there, that we gave up on,
+        # or that lower-ranked allies already fill (one champion per group, a small party for a tough one).
+        walk: int = self.walks[target] if target is not None and target < len(self.walks) else 0
+        if target is not None and (self.respawn_at.get(target, 0) > now + walk
+                                   or self.avoid_until.get(target, 0) > now
+                                   or claimed.get(target, 0) >= self.party_for(target)):
+            target = None
+
+        if target is None or now - self.target_round >= RESCORE_ROUNDS:
+            scores: dict[int, float] = self.score_groups(now, claimed)
+            self.target_round = now
+            plan: Optional[map_plan.MapPlan] = map_plan.load()
+            best: Optional[int] = max(scores, key=scores.__getitem__) if scores else None
+            if target is None and not self.opened and plan is not None:
+                # First pick of the match: the draft's opening for our slot, if we may farm it.
+                self.opened = True
+                opening: Optional[int] = plan.opening(plan.slot_for(me.champion_name()))
+                target = opening if opening in scores else best
+            else:
+                # Switch when we have no valid target, or when the best is clearly better (no flip-flopping).
+                if (target is None or target not in scores
+                        or (best is not None and scores[best] >= SWITCH_FACTOR * scores[target])):
+                    target = best
+
+        if target != self.target:
+            self.stuck_turns = 0
+        self.target = target
+        farming.write_claim(rank, target)
+        return target
+
+    def party_for(self, group: int) -> int:
+        """Champions our target group needs (farming.party_size); 1 before the first scoring."""
+        if group >= len(self.parties):
+            return 1
+        return self.parties[group] or 1
+
+    def score_groups(self, now: int, claimed: dict[int, int]) -> dict[int, float]:
+        """Score every camp group from where we stand (see farming.score_groups).
+
+        ``claimed``: how many teammates claim each group (see choose_target).
+        """
+        if self.camp_layout is None:
+            return {}
+        me: Champion = cambc.me()
+        groups: list[tuple[CampGroup, Bitboard]] = self.camp_layout[1]
+
+        if self.group_rewards is None:
+            # Read once: camp types, rewards and the draft plan's zones never change.
+            plan: Optional[map_plan.MapPlan] = map_plan.load()
+            count: int = len(groups)
+            self.group_kinds = [camp_kinds(group) for group, _ in groups]
+            self.group_rewards = [farming.group_reward(kinds) for kinds in self.group_kinds]
+            # Plain-int keys: hashing camp-type enums costs far more fuel. None (unreadable) sorts as -1.
+            self.group_mix = [tuple(sorted(-1 if kind is None else int(kind) for kind in kinds))
+                              for kinds in self.group_kinds]
+            self.zones = [plan.zone(i) for i in range(count)] if plan is not None else [map_plan.ZONE_OWN] * count
+            self.late = ([plan.late_only(i) for i in range(count)] if plan is not None
+                         else [farming.C.MONOLITH in kinds for kinds in self.group_kinds])
+            self.dangers_for = None
+
+        # One walk from us over terrain; a group is as far as its nearest spawn tile. Reading the whole
+        # field as one buffer is far cheaper than a field.get() call per tile.
+        field: cambc.DistanceField = cambc.DistanceField()
+        field.compute(static_blocked_tiles(), tiles_around(me.position(), 0), cambc.Bitboard())
+        distances = field.export_linear_buffer()
+        walks: list[int] = []
+        for cells, read in zip(self.group_cells, self.group_reads, strict=True):
+            walks.append(min(read(distances)) if len(cells) > 1 else read(distances))
+        self.walks = walks
+
+        excluded: set[int] = {i for i, until in self.avoid_until.items() if until > now}
+        ahead: bool = cambc.global_submitted_gems(Team.ALLY) > cambc.global_submitted_gems(Team.ENEMY)
+        resets, multiplier = self.kit().damage_profile()
+        damage: float = farming.damage_per_turn(me.strength(), me.focus(), resets, multiplier)
+        # Groups we can't clear within a few trips home are off the list; Jungle / Durability cut camp damage.
+        # Only changes when we buy items, so it is recomputed only then.
+        taken: float = self.camp_damage_factor()
+        # Party sizes too: several trip estimates per group were enough to run a scoring turn out of fuel.
+        max_health: float = me.max_health()
+        if self.dangers_for != (damage, taken, max_health):
+            # Most groups share a camp mix (a lone wolf, a gem cluster...): work each mix out once.
+            by_mix: dict[tuple, tuple[float, Optional[int]]] = {}
+            self.dangers, self.parties = [], []
+            for mix in self.group_mix:
+                if mix not in by_mix:
+                    danger: float = taken * farming.damage_taken(mix, damage)
+                    by_mix[mix] = danger, farming.party_size(danger, max_health)
+                danger, party = by_mix[mix]
+                self.dangers.append(danger)
+                self.parties.append(party)
+            self.dangers_for = (damage, taken, max_health)
+        return farming.score_groups(self.group_rewards, walks, self.zones, self.late, self.respawn_at, excluded,
+                                    now, damage, ahead, self.dangers, me.health(), max_health, claimed, self.parties)
+
+    def camp_damage_factor(self) -> float:
+        """Share of camp damage we take: Jungle emblem -30%, Durability emblem -10% (GameRules emblem table)."""
+        counts: list[int] = cambc.me().item_count()
+        factor: float = 1.0
+        for emblems, cut in damage_cut_emblems():
+            if any(counts[emblem] for emblem in emblems):
+                factor *= cut
+        return factor
+
+    def deposit(self) -> bool:
+        """Walk to an altar and tribute. Returns True while in the deposit state.
+
+        Enter when (a) carrying >= DEPOSIT_THRESHOLD gems -> our home altar (the nearest home-side one),
+        (b) carrying >= MID_BAG_THRESHOLD gems and a home-side altar is within MID_BAG_RANGE,
+        or (c) carrying >= NEAR_ALTAR_THRESHOLD gems and a home-side altar is within NEAR_ALTAR_RANGE.
+        Home-side altars come from the draft's map plan (home and backup); without a plan, any altar.
+        The chosen altar is kept in ``self.focused_altar`` so it is only looked up once.
+        """
+        me: Champion = cambc.me()
+        self.choose_altar()
+        if self.focused_altar is None:
+            return False  # nothing to bank yet: farm
+        altar: Vec2 = self.focused_altar
+
+        # Awake camps can hit the altar: wait out of their reach. Camps fall asleep after two turns with
+        # nobody in range, and only then is the tribute safe (it takes ceil(gems / 10) turns under fire).
+        awake: Bitboard = cambc.vision.awake_camp_tiles()
+        if not (awake & tiles_around(altar, THREAT_RADIUS + 1)).is_empty():
+            if not (awake & tiles_around(me.position(), THREAT_RADIUS)).is_empty():
+                move_towards_closest(game_map.spawn_region(Team.ALLY).copy())
+            return True
+
+        # Not adjacent yet: step towards any free tile next to the altar.
+        # (Altars themselves are blocked, so never path onto the altar tile.)
+        if distance(me.position(), altar) > 1:
+            move_towards_closest(tiles_around(altar, 1), caster=self.kit(), dash_far=casting.TRAVEL_DASH_MIN)
+
+        # Adjacent (possibly after this turn's step): start the tribute channel.
+        if distance(me.position(), altar) <= 1:
+            me.submit_gems(altar)
+
+        return True
+
+    def choose_altar(self) -> None:
+        """Set ``self.focused_altar`` when it's time to bank (see deposit); clear it once the bag is empty."""
+        me: Champion = cambc.me()
+        gems: int = me.gem_count()
+
+        # Bag is empty (tribute finished, or gems lost on death): leave the deposit state.
+        if gems < 1:
+            self.focused_altar = None
+            return
+        if self.focused_altar is not None:
+            return  # already heading to one
+
+        allowed: Bitboard = self.home_altars()
+        if gems >= DEPOSIT_THRESHOLD:
+            self.focused_altar = nearest_altar(allowed)
+            return
+        for threshold, reach in ((MID_BAG_THRESHOLD, MID_BAG_RANGE), (NEAR_ALTAR_THRESHOLD, NEAR_ALTAR_RANGE)):
+            if gems >= threshold:
+                close: Bitboard = allowed & tiles_around(me.position(), reach)
+                if not close.is_empty():
+                    self.focused_altar = nearest_altar(close)
+                    return
+
+    def home_altars(self) -> Bitboard:
+        """Altars we tribute at: the plan's home and backup altars, or every altar without a plan.
+
+        Made once (the plan and the altars never change); never mutate the result.
+        """
+        if self.home_altar_board is None:
+            plan: Optional[map_plan.MapPlan] = map_plan.load()
+            if plan is None or plan.home_altar is None:
+                self.home_altar_board = game_map.altars().copy()
+            else:
+                altars: Bitboard = cambc.Bitboard()
+                for altar in (plan.home_altar, plan.backup_altar):
+                    if altar is not None and game_map.is_in_bounds(altar):
+                        altars.set(altar)
+                self.home_altar_board = altars & game_map.altars()
+        return self.home_altar_board

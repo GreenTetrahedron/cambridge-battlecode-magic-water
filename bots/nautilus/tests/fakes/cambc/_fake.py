@@ -539,9 +539,17 @@ def _check_shared_range(offset: int, length: int) -> None:
         raise IndexError("shared memory access outside buffer")
 
 
+DRAFT_MEMORY_SIZE = 1024  # GameRules
+
+
 class DraftMemoryBuffer:
     def submit(self, data: Union[bytes, bytearray, memoryview]) -> None:
-        current_world().draft_memory = bytes(data)
+        # [assumed, not measured] the engine refuses more than 1,024 bytes (its error list has
+        # INVALID_ACTION_MEMORY_BAD_RANGE); being strict here makes tests catch an oversized plan.
+        if len(data) > DRAFT_MEMORY_SIZE:
+            raise Error(19, "Draft memory write out of range.")
+        # [measured] champions read it back padded with zeros to the full 1,024 bytes.
+        current_world().draft_memory = bytes(data) + bytes(DRAFT_MEMORY_SIZE - len(data))
 
     def __bytes__(self) -> bytes:
         return current_world().draft_memory
@@ -1226,6 +1234,7 @@ class World:
     me_id: int | None = None
     turn_limit: int | None = None
     turns_ended: int = 0
+    fuel: int = 2_500_000  # what fuel_remaining() reports (a normal turn's budget; tests lower it)
     actions: list[tuple] = field(default_factory=list)
     shared: bytearray = field(default_factory=lambda: bytearray(SHARED_MEMORY_SIZE))
     draft_memory: bytes = b""
@@ -1463,7 +1472,7 @@ def end_turn() -> None:
 
 
 def fuel_remaining() -> int:
-    return 1_000_000
+    return current_world().fuel
 
 
 def global_submitted_gems(team: int) -> int:

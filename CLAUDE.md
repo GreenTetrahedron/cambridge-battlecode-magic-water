@@ -82,6 +82,11 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - `pool-after-caching`: cached static walls and home altars, 83/128, 5 out-of-fuel turns per game
   - `pool-after-casting`: abilities cast like Mite (`casting.py`), 117/128, median gems 1010, 10 out-of-fuel turns
     per game
+  - `pool-after-draft-extras`: the draft passes camp types and spawn walks to the champions (map_plan extras),
+    117/128, 9 out-of-fuel turns per game; first-turn run-outs 328 -> 181
+  - `pool-after-fuel-guards`: camps read by tile (`camps_on`), optional casts skipped when fuel is low, rescoring split
+    over two turns by measured cost, no full-map fields for wards; 115/128 (wins move 115-117 between near-identical
+    variants), 3.5 out-of-fuel turns per game (1,189 -> 445 in all; after the first turn 997 -> 276)
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.
@@ -112,6 +117,15 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   order is the same in draft and play.
 - Moving onto a known occupied tile raises (use `try_move`). A stunned champion can't act: check `buffs().has_stun()`.
 - 02guardians: every tile next to the only altar is a wall, hole or monolith, so banking needs a monolith killed.
+- `vision.camp_at(tile)` reads one camp; far cheaper than `vision.camps()` (builds every visible camp) when only the
+  few camps in reach matter. A full-map `DistanceField.compute` on a 100x100 map costs ~1-2M, not ~150k.
+- A champion on its own spawn tile but inside an awake camp's range got **no spawn healing** for 60+ rounds and kept
+  the camp awake (04plaza: a golem by our altar reaches part of our spawn). Step out of reach, don't wait.
+- CB stalls 04lines after ~round 1,000 (thousands of out-of-fuel turns, both teams stop scoring): a game that hasn't
+  reached 1,000 gems by then ends at round 2,000 with whatever was banked.
+- Draft memory: champions read it back **zero-padded to 1,024 bytes**, whatever length the draft submitted. The
+  champions' first turn starts in round 1 with ~4.55M fuel and is tight: pure-Python loops cost thousands of fuel
+  per item, so first-turn work (decoding the plan, per-group setup) must use slices / one-call conversions.
 - Abilities: `ability.use(target)`; one successful cast per turn. A dash moves up to 2 tiles **without** using the
   walk, and raises "Destination is unreachable within movement range" for an illegal tile. A spell with
   `exclusive_with_movement` ends the walk for the turn (attacking is still allowed). An attack reset gives the attack

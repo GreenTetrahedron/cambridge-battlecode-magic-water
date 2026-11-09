@@ -9,10 +9,13 @@ Shared memory: byte ``rank`` (0-5, our position among allied champion ids) holds
 index + 1, or 0 for no claim.
 """
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import cambc
 import map_plan
+
+if TYPE_CHECKING:  # never imported in the sandbox
+    from collections.abc import Iterable
 
 C = cambc.CampType
 Team = cambc.Team
@@ -53,7 +56,7 @@ SPELL_COOLDOWN = 8  # turns between casts of an ability (every ability has an 8-
 CLAIM_BYTES = 6  # shared-memory bytes 0-5: one claim per champion body (Cassi and Issac are two)
 
 
-def group_reward(kinds: list) -> tuple[int, float]:
+def group_reward(kinds: "Iterable") -> tuple[int, float]:
     """Total health and value (gems + gold / GOLD_PER_GEM) of a group with these camp types."""
     health, value = 0, 0.0
     for kind in kinds:

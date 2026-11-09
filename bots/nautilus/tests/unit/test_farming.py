@@ -246,6 +246,44 @@ def test_target_is_kept_unless_something_much_better_turns_up() -> None:
     assert b.target == 2
 
 
+def test_a_scheduled_rescore_waits_for_a_turn_with_fuel_but_not_for_long() -> None:
+    world = farm_world()
+    world.add_camp_group([(10, 4)], kind=C.WOLF)
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 0
+    world.add_camp_group([(2, 2)], kind=C.GEM_CLUSTER)  # far better
+    b.camp_layout = b.group_rewards = None
+    world.fuel = bot.TURN_REST_FUEL - 1  # a heavy turn
+    world.round += bot.RESCORE_ROUNDS
+    world.act_as(world.me_champion())
+    b.farm_camps()
+    assert b.target == 0  # put off
+    world.round += bot.RESCORE_DELAY_MAX
+    world.act_as(world.me_champion())
+    b.farm_camps()
+    assert b.target == 1  # not put off for ever
+
+
+def test_a_forced_rescore_short_of_fuel_measures_now_and_scores_next_turn() -> None:
+    world = farm_world()
+    world.add_camp_group([(10, 4)], kind=C.WOLF)
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 0
+    b.drop_target()  # e.g. just captured it
+    world.round += bot.WALKS_FRESH + 1  # our last walks are stale
+    world.fuel = bot.TURN_REST_FUEL - 1  # the walks leave too little for the scoring
+    world.act_as(world.me_champion())
+    assert b.farm_camps() is True  # holds still (no recall to shop) ...
+    assert b.target is None and b.walks_round == world.round
+    world.round += 1
+    world.fuel = 2_500_000
+    world.act_as(world.me_champion())
+    b.farm_camps()
+    assert b.target == 0  # ... and picks next turn
+
+
 def test_target_seen_respawning_is_dropped() -> None:
     world = farm_world()
     captured = world.add_camp_group([(3, 4)], kind=C.GEM_CLUSTER)
@@ -341,3 +379,63 @@ def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
     b.farm_camps()
     assert b.target == 0
     assert b.party_for(0) == 1
+
+
+# ======================================================================= draft-plan extras on the first turn
+
+
+def extras_memory(count: int, walks: list[int], kinds: list[list]) -> bytes:
+    return map_plan.encode(5, map_plan.MAP_NORMAL, None, None, [], [], [int(ChampionDraft.VESPER_VALE)],
+                           [map_plan.pack_group(ZONE_OWN, 0, False)] * count, walks, kinds)
+
+
+def spawn_farm_world() -> World:
+    world = farm_world()
+    world.spawns[0].set(Vec2(1, 4))  # we stand on our spawn, as on the first turn
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)
+    world.add_camp_group([(12, 4)], kind=C.WOLF)
+    return world
+
+
+def count_engine_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    reads: list[int] = []
+    real = bot.camp_kinds
+
+    def counted(group):
+        reads.append(1)
+        return real(group)
+
+    monkeypatch.setattr(bot, "camp_kinds", counted)
+    return reads
+
+
+def test_first_turn_takes_camp_types_and_walks_from_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = spawn_farm_world()
+    world.draft_memory = extras_memory(2, [5, 30], [[int(C.GEM_CLUSTER)], [int(C.WOLF)]])
+    reads = count_engine_reads(monkeypatch)
+    b = Bot()
+    b.farm_camps()
+    assert reads == []  # no camp type read from the engine
+    assert b.group_kinds == [(int(C.GEM_CLUSTER),), (int(C.WOLF),)]
+    assert b.walks == [5, 30]  # the draft's walks (deliberately not the true 3 and 11): no search of our own
+    assert b.target == 0
+
+
+def test_plan_for_another_map_is_not_trusted(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = spawn_farm_world()
+    world.draft_memory = extras_memory(3, [5, 30, 20], [[0], [0], [0]])  # three groups, the map has two
+    reads = count_engine_reads(monkeypatch)
+    b = Bot()
+    b.farm_camps()
+    assert len(reads) == 2  # read from the engine instead
+    assert b.walks == [3, 11]  # measured ourselves
+
+
+def test_walks_from_the_plan_are_only_used_on_our_spawn() -> None:
+    world = spawn_farm_world()
+    world.spawns[0].set(Vec2(1, 4), False)  # our spawn is elsewhere
+    world.spawns[0].set(Vec2(0, 0))
+    world.draft_memory = extras_memory(2, [5, 30], [[int(C.GEM_CLUSTER)], [int(C.WOLF)]])
+    b = Bot()
+    b.farm_camps()
+    assert b.walks == [3, 11]  # not on the spawn: our own measurement

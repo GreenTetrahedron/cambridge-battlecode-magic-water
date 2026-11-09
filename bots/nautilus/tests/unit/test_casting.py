@@ -175,6 +175,23 @@ def test_far_target_gets_a_dash_and_a_walk() -> None:
     assert world.me_champion().pos.x == 4  # two tiles dashed, one walked
 
 
+def test_no_travel_dash_on_a_turn_short_of_fuel() -> None:
+    world = kit_world(T.VENDETTA, (1, 5), width=24)
+    world.add_camp_group([(15, 5)], hp=500)
+    world.fuel = bot.OPTIONAL_FUEL - 1
+    Bot().take_turn()
+    assert world.casts() == []
+    assert world.me_champion().pos.x == 2  # walked only
+
+
+def test_heart_of_ruin_skips_the_landing_search_on_a_turn_short_of_fuel() -> None:
+    world = kit_world(T.HEART_OF_RUIN, (2, 5))
+    world.add_camp_group([(5, 5), (5, 6)], hp=500)
+    world.fuel = bot.OPTIONAL_FUEL - 1
+    Bot().take_turn()
+    assert 1 not in slots_cast(world)
+
+
 def test_close_target_is_walked() -> None:
     world = kit_world(T.VENDETTA, (1, 5))
     world.add_camp_group([(5, 5)], hp=500)
@@ -195,6 +212,23 @@ def test_hurt_champion_dashes_away_from_danger_towards_spawn() -> None:
     Bot().take_turn()
     assert slots_cast(world) == [1]
     assert me.pos.x == 4  # dashed two, walked one
+
+
+def test_killed_by_our_own_dash_ends_the_walk_without_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Heart of Ruin's landing can hit a Ren whose retaliation kills us: we are then at (-1, -1)."""
+    world = kit_world(T.VENDETTA, (1, 5), width=24)
+    me = world.me_champion()
+    real_use = cambc.Ability.use
+
+    def fatal(self, target=None):
+        done = real_use(self, target)
+        me.alive, me.pos = False, Vec2(-1, -1)
+        return done
+
+    monkeypatch.setattr(cambc.Ability, "use", fatal)
+    b = Bot()
+    b.kit().begin_turn(me)
+    assert bot.move_towards_closest(bot.tiles_around(Vec2(15, 5), 1), caster=b.kit(), dash_far=4) is True
 
 
 def test_a_refused_cast_does_not_stop_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:

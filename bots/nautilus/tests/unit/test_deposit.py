@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bot
+import cambc
 import map_plan
 from bot import DEPOSIT_THRESHOLD, MID_BAG_RANGE, MID_BAG_THRESHOLD, NEAR_ALTAR_RANGE, NEAR_ALTAR_THRESHOLD, Bot
 from cambc import CampType, ChampionDraft, Vec2, World, game_map
@@ -165,6 +166,31 @@ def test_waits_out_of_reach_while_awake_camps_guard_the_altar() -> None:
     assert b.deposit() is True
     assert world.moves() == []
     assert world.submits() == []
+
+
+PLAZA = """
+    M . . . . . . . . . . .
+    . . . . S S S . . . . .
+    . . . . S S S . . . . .
+    . . . . S S S . . . . .
+    . . . . . . . . . . . .
+    . . . . . . . . . . . .
+    . . . . . . . . . . . .
+    . . . . . . . . . . . .
+    . . . . . A . . . . . .
+"""
+
+
+def test_waiting_on_spawn_in_reach_of_an_awake_guard_steps_out_of_its_reach() -> None:
+    """04plaza: a golem by our altar reaches part of our spawn; waiting there kept it awake for 1,700 rounds."""
+    world, b = setup(PLAZA, gems=DEPOSIT_THRESHOLD)
+    world.vision_radius = 8
+    me = world.me_champion()
+    me.pos = Vec2(5, 2)  # on spawn, 5 tiles from the golem (THREAT_RADIUS)
+    world.add_camp_group([(5, 7)], kind=CampType.GOLEM).camps()[0].awake = True
+    assert b.deposit() is True
+    assert me.pos.chebyshev_distance(Vec2(5, 7)) > bot.THREAT_RADIUS
+    assert game_map.spawn_region(cambc.Team.ALLY).is_set(me.pos)  # still on spawn
 
 
 def test_backs_off_when_an_awake_guard_can_hit_us() -> None:

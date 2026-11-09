@@ -1,0 +1,226 @@
+"""Split farming: which camp group each champion takes (mite-analysis.md sections 3 and 10).
+
+Every champion picks its own group by score and claims it in shared memory, so two champions don't
+farm (and split) the same camp. Own third first, the middle more as the game goes on, never the enemy
+third; monoliths only late and when ahead. A group too tough to clear alone (e.g. a lone elk early on)
+is taken by a small party instead: up to MAX_PARTY champions may claim it.
+
+Shared memory: byte ``rank`` (0-5, our position among allied champion ids) holds the claimed group
+index + 1, or 0 for no claim.
+"""
+
+from typing import Optional
+
+import cambc
+import map_plan
+
+C = cambc.CampType
+Team = cambc.Team
+
+# Camp table from GameRules.md: health, gems, gold.
+CAMP_REWARDS = {
+    C.WOLF: (1350, 4, 40),
+    C.ELK: (2400, 15, 90),
+    C.GOLEM: (5000, 36, 160),
+    C.GEM_CLUSTER: (120, 7, 0),
+    C.GOLD_CLUSTER: (120, 0, 20),
+    C.MONOLITH: (20000, 200, 300),
+}
+UNKNOWN_CAMP = (1350, 4, 40)  # a camp we can't read the type of is scored like a wolf
+# Camp strength (damage per turn) from GameRules.md; clusters don't fight back.
+CAMP_STRENGTH = {C.WOLF: 20, C.ELK: 60, C.GOLEM: 120, C.GEM_CLUSTER: 0, C.GOLD_CLUSTER: 0, C.MONOLITH: 200}
+UNKNOWN_STRENGTH = 20
+# (health, strength) keyed by plain int camp type: hashing a CampType enum costs far more fuel in the sandbox.
+# CampType keys still find these (an IntEnum hashes like its int).
+HEALTH_AND_STRENGTH = {int(kind): (CAMP_REWARDS[kind][0], CAMP_STRENGTH[kind]) for kind in CAMP_REWARDS}
+UNKNOWN_HEALTH_AND_STRENGTH = (UNKNOWN_CAMP[0], UNKNOWN_STRENGTH)
+# Tough camps over several trips (mite-analysis.md 3.3: Mite takes elk and golem groups solo). Camps don't heal
+# between our visits (GameRules: only a captured group respawns at full health), so a champion can clear until it
+# has to recall, heal, and come back to finish.
+RECALL_SHARE = 0.45  # we go home at this share of max health (bot.RECALL_HEALTH_FRACTION)
+MAX_TRIPS = 3  # never plan more trips than this for one group
+MAX_PARTY = 3  # a group too tough to clear alone: at most this many champions team up on it
+PARTY_JOIN_BONUS = 1.5  # a party group a teammate already claimed counts this much more (don't each start one)
+RECALL_TURNS = 5  # a recall channel
+GOLD_PER_GEM = 5  # gold is worth this much less than a gem when scoring a camp
+UNREACHED = 65535  # DistanceField value for tiles a search did not reach
+
+MIDDLE_START_WEIGHT = 1.0  # the middle third counts as much as our own (Mite: 56-61% of captures are in the middle)
+FULL_PUSH_ROUND = 600  # ...rising to full weight by this round (section 3.2)
+MONOLITH_ROUND = 800  # monoliths only from here, and only when ahead (section 3.3)
+SPELL_COOLDOWN = 8  # turns between casts of an ability (every ability has an 8-turn cooldown)
+
+CLAIM_BYTES = 6  # shared-memory bytes 0-5: one claim per champion body (Cassi and Issac are two)
+
+
+def group_reward(kinds: list) -> tuple[int, float]:
+    """Total health and value (gems + gold / GOLD_PER_GEM) of a group with these camp types."""
+    health, value = 0, 0.0
+    for kind in kinds:
+        camp_health, gems, gold = CAMP_REWARDS.get(kind, UNKNOWN_CAMP)
+        health += camp_health
+        value += gems + gold / GOLD_PER_GEM
+    return health, value
+
+
+def damage_taken(kinds, damage: float) -> float:
+    """Damage a group deals us while we clear it alone, killing the weakest camp first.
+
+    ``kinds``: camp types, or their ints (cheaper); None or an unknown value counts as an unknown camp.
+    """
+    camps = sorted(HEALTH_AND_STRENGTH.get(kind, UNKNOWN_HEALTH_AND_STRENGTH) for kind in kinds)
+    elapsed, taken = 0.0, 0.0
+    for health, strength in camps:
+        elapsed += health / damage
+        taken += strength * elapsed  # this camp hits us every turn until it dies
+    return taken
+
+
+def trips_needed(danger: float, health: float, max_health: float) -> int:
+    """Trips to clear a group dealing ``danger`` to us: this one until we must recall, then from full health."""
+    first = max(0.0, health - RECALL_SHARE * max_health)
+    if danger <= first:
+        return 1
+    per_trip = (1 - RECALL_SHARE) * max_health
+    if per_trip <= 0:
+        return MAX_TRIPS + 1
+    return 1 + int(-(-(danger - first) // per_trip))
+
+
+def party_size(danger: float, max_health: float) -> Optional[int]:
+    """Fewest champions (up to MAX_PARTY) who clear a group within MAX_TRIPS trips each, or None.
+
+    Planned from full health, so the answer stays the same while we fight. With k champions the group dies
+    k times sooner and its hits spread over the party (whoever is nearest takes them, and the next one takes
+    over when that one recalls), so each takes about danger / k^2.
+    """
+    for party in range(1, MAX_PARTY + 1):
+        if trips_needed(danger / (party * party), max_health, max_health) <= MAX_TRIPS:
+            return party
+    return None
+
+
+def zone_weight(zone: int, round_number: int) -> float:
+    """How much a group in ``zone`` counts: own 1, middle rising from 0.5 to 1, enemy and unreachable 0."""
+    if zone == map_plan.ZONE_OWN:
+        return 1.0
+    if zone == map_plan.ZONE_MIDDLE:
+        progress = min(1.0, max(0, round_number) / FULL_PUSH_ROUND)
+        return MIDDLE_START_WEIGHT + (1 - MIDDLE_START_WEIGHT) * progress
+    return 0.0
+
+
+def damage_per_turn(strength: float, focus: float, resets: int = 0, focus_multiplier: float = 0.0) -> float:
+    """Rough damage we deal to a camp each turn: a basic attack, plus the casts we really make on cooldown.
+
+    ``resets``: attack-reset slots (an extra basic attack every cooldown). ``focus_multiplier``: summed focus
+    multipliers of our damaging slots (spells, stuns that hurt, a dash landing), each cast once per cooldown.
+    """
+    return max(1.0, strength * (1 + resets / SPELL_COOLDOWN) + focus_multiplier * focus / SPELL_COOLDOWN)
+
+
+def score_group(value: float, weight: float, walk: int, clear_turns: float, wait: int) -> float:
+    """Value per turn spent getting it: weight x value / (walk + clear + wait)."""
+    return weight * value / (walk + clear_turns + wait + 1)
+
+
+def score_groups(
+    rewards: list[tuple[int, float]],
+    walks: list[int],
+    zones: list[int],
+    late_only: list[bool],
+    respawn_at: dict[int, int],
+    excluded: set[int],
+    now: int,
+    damage: float,
+    ahead: bool,
+    dangers: Optional[list[float]] = None,
+    health_left: float = float("inf"),
+    max_health: float = float("inf"),
+    claimed: Optional[dict[int, int]] = None,
+    parties: Optional[list[Optional[int]]] = None,
+) -> dict[int, float]:
+    """Score every group we may farm; groups we must not (or can't clear in MAX_TRIPS trips) are left out.
+
+    ``dangers``: damage each group would deal us while we clear it (see damage_taken), already reduced by
+    our camp-damage passives. Each extra trip costs a recall and the walk back. A group too tough to clear
+    alone needs a party (see party_size): we share its clearing and its reward.
+    ``claimed``: how many teammates claim each group; a group is full once that reaches its party size.
+    ``parties``: each group's party_size for ``max_health``, if the caller cached them (it costs fuel).
+    """
+    # Fuel: this runs over every group on each rescore (40+ on big maps), so the loop avoids function calls
+    # (each costs several k fuel in the sandbox); the maths is trips_needed / zone_weight / score_group inlined.
+    monoliths_allowed = now >= MONOLITH_ROUND and ahead
+    claimed = claimed or {}
+    weights = [zone_weight(zone, now) for zone in range(4)]  # map_plan zones are 0-3
+    first = max(0.0, health_left - RECALL_SHARE * max_health)  # damage we can take before our first recall
+    scores: dict[int, float] = {}
+    for i, (health, value) in enumerate(rewards):
+        walk = walks[i]
+        if walk >= UNREACHED or i in excluded or (late_only[i] and not monoliths_allowed):
+            continue
+        weight = weights[zones[i]]
+        if weight <= 0:
+            continue
+        if dangers is None:
+            party, trips = 1, 1
+        else:
+            party = parties[i] if parties is not None else party_size(dangers[i], max_health)
+            if party is None:
+                continue
+            shared = dangers[i] / (party * party)
+            trips = 1 if shared <= first else trips_needed(shared, health_left, max_health)
+            if trips > MAX_TRIPS:
+                continue
+        teammates = claimed.get(i, 0)
+        if teammates >= party:
+            continue
+        if party > 1 and teammates:
+            weight *= PARTY_JOIN_BONUS  # join a teammate rather than start another party
+        wait = respawn_at.get(i, 0) - now - walk
+        wait = wait if wait > 0 else 0
+        if trips > 1:
+            wait += (trips - 1) * (RECALL_TURNS + 2 * walk)
+        scores[i] = weight * (value / party) / (walk + health / (damage * party) + wait + 1)
+    return scores
+
+
+# ---- claims in shared memory
+
+
+def ally_rank(champion: cambc.Champion, allies: Optional[list[cambc.Champion]] = None) -> Optional[int]:
+    """Our claim byte: position of our id among allied champions, or None past the last byte.
+
+    ``allies``: the allied champions, if the caller already has them (the roster never changes).
+    """
+    ids = sorted(int(ally) for ally in (cambc.champions(Team.ALLY) if allies is None else allies))
+    rank = ids.index(int(champion)) if int(champion) in ids else None
+    return rank if rank is not None and rank < CLAIM_BYTES else None
+
+
+def other_claims(champion: cambc.Champion, allies: Optional[list[cambc.Champion]] = None) -> dict[int, list[int]]:
+    """Groups claimed by other living allies: group index -> claiming ranks, lowest first.
+
+    ``allies``: the allied champions sorted by id, if the caller already has them.
+    """
+    memory = cambc.shared_memory
+    claims: dict[int, list[int]] = {}
+    if allies is None:
+        allies = sorted(cambc.champions(Team.ALLY), key=int)
+    me = int(champion)
+    for rank, ally in enumerate(allies[:CLAIM_BYTES]):
+        value = memory[rank]
+        # Only claimed bytes need the (costly) alive check.
+        if not value or int(ally) == me or not ally.is_alive():
+            continue
+        claims.setdefault(value - 1, []).append(rank)
+    return claims
+
+
+def write_claim(rank: Optional[int], group: Optional[int]) -> None:
+    """Claim ``group`` (None clears our claim)."""
+    if rank is None:
+        return
+    value = 0 if group is None or group >= 255 else group + 1
+    if cambc.shared_memory[rank] != value:
+        cambc.shared_memory[rank] = value
