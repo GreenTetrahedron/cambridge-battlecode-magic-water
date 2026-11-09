@@ -10,6 +10,7 @@ from typing import Optional
 
 import cambc
 import map_plan
+from farming import CAMP_REWARDS
 from map_plan import (
     MAP_CLUSTER_RICH,
     MAP_MONOLITH_ONLY,
@@ -54,15 +55,6 @@ BUSY_ARENA_DENSITY = 0.028  # camps per tile: 02arena 0.033, 04compass 0.036 vs 
 CLUSTERS = (C.GEM_CLUSTER, C.GOLD_CLUSTER)
 MONSTERS_FOR_PRISM_CHECK = (C.WOLF, C.ELK, C.GOLEM, C.GEM_CLUSTER)  # any of these and Prism is not needed
 
-# Camp table from GameRules.md: health, gems, gold.
-CAMP_REWARDS = {
-    C.WOLF: (1350, 4, 40),
-    C.ELK: (2400, 15, 90),
-    C.GOLEM: (5000, 36, 160),
-    C.GEM_CLUSTER: (120, 7, 0),
-    C.GOLD_CLUSTER: (120, 0, 20),
-    C.MONOLITH: (20000, 200, 300),
-}
 GOLD_PER_GEM = 5  # gold is worth this much less than a gem when scoring a camp
 CAMP_DAMAGE_PER_TURN = 60  # rough damage one champion deals to a camp each turn, for clear time
 UNREACHED = 65535  # DistanceField value for tiles a search did not reach

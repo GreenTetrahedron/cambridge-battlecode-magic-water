@@ -1,0 +1,287 @@
+"""Split farming: scoring, exclusions, claims and target choice (mite-analysis.md sections 3 and 10)."""
+
+from __future__ import annotations
+
+import pytest
+
+import bot
+import farming
+import map_plan
+from bot import Bot
+from cambc import CampType, ChampionDraft, ChampionType, Vec2, World
+from map_plan import ZONE_ENEMY, ZONE_MIDDLE, ZONE_OWN, ZONE_UNREACHABLE
+
+C = CampType
+
+
+# ======================================================================= pure scoring
+
+
+def test_group_reward_sums_health_and_value() -> None:
+    assert farming.group_reward([C.GEM_CLUSTER]) == (120, 7.0)
+    assert farming.group_reward([C.WOLF, C.ELK]) == (1350 + 2400, 4 + 8 + 15 + 18)
+    assert farming.group_reward([None]) == (1350, 4 + 8)  # unknown camp: scored like a wolf
+
+
+def test_zone_weight_pushes_into_the_middle_over_time() -> None:
+    assert farming.zone_weight(ZONE_OWN, 0) == 1.0
+    assert farming.zone_weight(ZONE_MIDDLE, 0) == farming.MIDDLE_START_WEIGHT
+    assert farming.zone_weight(ZONE_MIDDLE, 400) == pytest.approx(0.75)
+    assert farming.zone_weight(ZONE_MIDDLE, 5000) == 1.0
+    assert farming.zone_weight(ZONE_ENEMY, 1500) == farming.zone_weight(ZONE_UNREACHABLE, 0) == 0.0
+
+
+def test_near_gem_cluster_beats_a_far_wolf() -> None:
+    damage = farming.damage_per_turn(50, 100)
+    gem = farming.score_group(7, 1.0, 5, 120 / damage, 0)
+    wolf = farming.score_group(12, 1.0, 20, 1350 / damage, 0)
+    assert gem > wolf
+
+
+def test_damage_taken_kills_the_weakest_camp_first() -> None:
+    assert farming.damage_taken([C.GEM_CLUSTER, C.GOLD_CLUSTER], 50) == 0
+    assert farming.damage_taken([C.WOLF], 50) == pytest.approx(20 * 1350 / 50)
+    # wolf first (27 turns, 20/turn), then elk (another 48 turns, 60/turn)
+    assert farming.damage_taken([C.ELK, C.WOLF], 50) == pytest.approx(20 * 27 + 60 * (27 + 48))
+
+
+def test_group_we_cannot_survive_alone_is_left_out() -> None:
+    scores = score([5, 5], dangers=[100.0, 700.0], health_left=1000)
+    assert set(scores) == {0}  # 700 > 60% of 1000
+
+
+def score(walks: list[int], **kw: object) -> dict[int, float]:
+    count = len(walks)
+    args: dict = {
+        "rewards": [(1000, 10.0)] * count,
+        "walks": walks,
+        "zones": [ZONE_OWN] * count,
+        "late_only": [False] * count,
+        "respawn_at": {},
+        "excluded": set(),
+        "now": 100,
+        "damage": 50.0,
+        "ahead": False,
+    }
+    args.update(kw)
+    return farming.score_groups(**args)
+
+
+def test_closer_group_scores_higher() -> None:
+    scores = score([5, 15])
+    assert scores[0] > scores[1]
+
+
+def test_enemy_unreachable_and_claimed_groups_are_left_out() -> None:
+    scores = score([5, 5, farming.UNREACHED, 5], zones=[ZONE_OWN, ZONE_ENEMY, ZONE_OWN, ZONE_OWN], excluded={3})
+    assert set(scores) == {0}
+
+
+@pytest.mark.parametrize(("now", "ahead", "allowed"), [(100, True, False), (900, False, False), (900, True, True)])
+def test_monoliths_only_late_and_when_ahead(now: int, ahead: bool, allowed: bool) -> None:
+    scores = score([5, 5], late_only=[False, True], now=now, ahead=ahead)
+    assert (1 in scores) is allowed
+
+
+def test_a_group_still_respawning_on_arrival_pays_the_wait() -> None:
+    scores = score([5, 5], respawn_at={1: 100 + 5 + 30})
+    assert scores[1] < scores[0]
+    assert score([5, 5], respawn_at={1: 100 + 3})[1] == scores[0]  # back before we get there: no penalty
+
+
+# ======================================================================= bot target choice
+
+
+def farm_world(me_at=(1, 4), width=20, height=9, **kw: object) -> World:
+    """A champion with real-ish stats (Vendetta-like), so a wolf is safe to solo."""
+    world = World(width=width, height=height, vision_radius=6)
+    stats: dict = {"hp": 900, "strength": 65, "focus": 100}
+    stats.update(kw)
+    world.act_as(world.add_ally(me_at, **stats))
+    return world
+
+
+def plan_memory(zones: list[int], openings: list[int] | None = None, late: list[bool] | None = None) -> bytes:
+    late = late or [False] * len(zones)
+    return map_plan.encode(
+        5,
+        map_plan.MAP_NORMAL,
+        None,
+        None,
+        openings or [],
+        [],
+        [int(ChampionDraft.VESPER_VALE)],
+        [map_plan.pack_group(zone, 0, is_late) for zone, is_late in zip(zones, late, strict=True)],
+    )
+
+
+def test_picks_the_best_group_and_claims_it() -> None:
+    world = farm_world()
+    world.add_camp_group([(15, 4)], kind=C.WOLF)  # 0: far
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)  # 1: near and cheap
+    b = Bot()
+    assert b.farm_camps() is True
+    assert b.target == 1
+    assert world.shared[0] == 2
+
+
+def test_never_targets_the_enemy_third() -> None:
+    world = farm_world()
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)  # 0: close, but the plan says enemy third
+    world.add_camp_group([(12, 4)], kind=C.WOLF)  # 1
+    world.draft_memory = plan_memory([ZONE_ENEMY, ZONE_OWN])
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 1
+
+
+def test_nothing_farmable_returns_false_and_claims_nothing() -> None:
+    world = farm_world()
+    world.add_camp_group([(4, 4)])
+    world.draft_memory = plan_memory([ZONE_ENEMY])
+    b = Bot()
+    assert b.farm_camps() is False
+    assert b.target is None and world.shared[0] == 0
+    assert world.actions == []
+
+
+def test_opening_from_the_draft_comes_first() -> None:
+    world = farm_world()
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)  # 0: the best by score
+    world.add_camp_group([(9, 4)], kind=C.WOLF)  # 1: the draft's opening for our slot
+    world.draft_memory = plan_memory([ZONE_OWN, ZONE_OWN], openings=[1])
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 1
+
+
+def test_claimed_opening_is_skipped() -> None:
+    world = farm_world()
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)
+    world.add_camp_group([(9, 4)], kind=C.WOLF)
+    world.add_ally((0, 0))  # rank 1
+    world.shared[1] = 2  # claimed group 1
+    world.draft_memory = plan_memory([ZONE_OWN, ZONE_OWN], openings=[1])
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 0
+
+
+def test_two_champions_in_one_round_take_different_camps() -> None:
+    world = farm_world()
+    second = world.add_ally((1, 5))
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)
+    world.add_camp_group([(4, 7)], kind=C.GEM_CLUSTER)
+    first_bot, second_bot = Bot(), Bot()
+    first_bot.farm_camps()
+    world.act_as(second)
+    second_bot.farm_camps()
+    assert {first_bot.target, second_bot.target} == {0, 1}
+    assert sorted(world.shared[:2]) == [1, 2]
+
+
+def test_lower_ranked_ally_wins_a_shared_claim() -> None:
+    world = World(width=20, height=9, vision_radius=6)
+    world.add_ally((1, 1))  # rank 0
+    me = world.act_as(world.add_ally((1, 4)))  # rank 1
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)
+    world.add_camp_group([(8, 4)], kind=C.GEM_CLUSTER)
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 0
+    world.shared[0] = 1  # rank 0 claims the same group
+    world.round += 1
+    world.act_as(me)
+    b.farm_camps()
+    assert b.target == 1
+
+
+def test_target_is_kept_unless_something_much_better_turns_up() -> None:
+    world = farm_world()
+    world.add_camp_group([(10, 4)], kind=C.WOLF)
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 0
+    world.add_camp_group([(1, 7)], kind=C.WOLF)  # a bit closer: not worth switching
+    world.round += bot.RESCORE_ROUNDS
+    world.act_as(world.me_champion())
+    b.camp_layout = b.group_rewards = None  # let the bot see the new group
+    b.farm_camps()
+    assert b.target == 0
+    world.add_camp_group([(2, 2)], kind=C.GEM_CLUSTER)  # far better
+    world.round += bot.RESCORE_ROUNDS
+    world.act_as(world.me_champion())
+    b.camp_layout = b.group_rewards = None
+    b.farm_camps()
+    assert b.target == 2
+
+
+def test_target_seen_respawning_is_dropped() -> None:
+    world = farm_world()
+    captured = world.add_camp_group([(3, 4)], kind=C.GEM_CLUSTER)
+    world.add_camp_group([(9, 4)], kind=C.WOLF)
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 0
+    captured.set_respawning(timer=40)
+    world.round += 1
+    world.act_as(world.me_champion())
+    b.farm_camps()
+    assert b.target == 1
+
+
+def test_sleeping_camp_of_another_group_is_not_hit() -> None:
+    world = farm_world(me_at=(5, 4))
+    other = world.add_camp_group([(6, 4)], kind=C.WOLF)  # adjacent, but not our target
+    world.add_camp_group([(5, 7)], kind=C.GEM_CLUSTER)  # 1: our target
+    b = Bot()
+    b.target, b.target_round, b.opened = 1, world.round, True
+    b.farm_camps()
+    assert b.target == 1
+    assert int(other.camps()[0]) not in [target for _, target in world.attacks()]
+
+
+def test_awake_camp_in_range_is_hit_back() -> None:
+    world = farm_world(me_at=(5, 4))
+    other = world.add_camp_group([(6, 4)], kind=C.WOLF)
+    other.camps()[0].awake = True
+    world.add_camp_group([(5, 8)], kind=C.GEM_CLUSTER)
+    b = Bot()
+    b.target, b.target_round, b.opened = 1, world.round, True
+    b.farm_camps()
+    assert world.attacks()[0] == (0, int(other.camps()[0]))
+
+
+def test_stuck_champion_gives_its_target_up() -> None:
+    world = farm_world()
+    world.add_camp_group([(10, 4)], kind=C.WOLF)
+    me = world.me_champion()
+    b = Bot()
+    for _ in range(bot.STUCK_TURNS):
+        world.round += 1
+        world.act_as(me)
+        me.moved = True  # can't move (as if blocked every turn)
+        b.farm_camps()
+    assert b.target is None
+    assert b.avoid_until[0] > world.round
+    assert world.shared[0] == 0
+
+
+def test_champion_finds_its_opening_slot_by_type() -> None:
+    world = farm_world(kind=ChampionType.VESPER_VALE)
+    world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)
+    world.add_camp_group([(9, 4)], kind=C.WOLF)
+    world.draft_memory = plan_memory([ZONE_OWN, ZONE_OWN], openings=[1])
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 1
+    assert world.me_champion().pos != Vec2(1, 4)
+
+
+def test_hurt_champion_only_takes_safe_camps() -> None:
+    world = farm_world(hp=300)
+    world.add_camp_group([(4, 4)], kind=C.ELK)  # better value, but 60 damage a turn for ~30 turns
+    world.add_camp_group([(9, 4)], kind=C.GOLD_CLUSTER)
+    b = Bot()
+    b.farm_camps()
+    assert b.target == 1

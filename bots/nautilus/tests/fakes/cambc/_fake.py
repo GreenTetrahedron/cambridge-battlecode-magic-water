@@ -453,18 +453,30 @@ class CampType(IntEnum):
     GOLEM = 5
 
 
-_ITEM_NAMES = (
-    "POWER_SHARD_OF_STRENGTH",
-    "POWER_SHARD_OF_FOCUS",
-    "POWER_SHARD_OF_HEALTH",
+# Same order as the SDK: per family, shard/emblem for Strength, Focus, Health (6 items per family).
+_ITEM_FAMILIES = (
+    "MONSTER", "POWER", "DURABILITY", "TREASURE", "JUNGLE", "HOME", "BRUISER",
+    "TRIBUTE", "CAPTURE", "PROSPECTOR", "HUNTER", "SKIRMISH", "GREED", "COLLECTORS",
+)  # fmt: skip
+_ITEM_NAMES = tuple(
+    f"{family}_{part}_OF_{stat}"
+    for family in _ITEM_FAMILIES
+    for stat in ("STRENGTH", "FOCUS", "HEALTH")
+    for part in ("SHARD", "EMBLEM")
 )
-ITEM_COSTS = {0: 30, 1: 30, 2: 30}  # [measured] strength shard = 30; others assumed equal
+SHARD_COST = 30  # [measured] for strength shards; GameRules says every shard costs 30
+ITEM_COSTS = {i: SHARD_COST for i, name in enumerate(_ITEM_NAMES) if "_SHARD_" in name}
+
+
+def combine_count(item: int) -> int:
+    """Shards that combine into the item's emblem (GameRules: 5, or 25 for Greed)."""
+    return 25 if _ITEM_NAMES[item].startswith("GREED") else 5
 
 
 class ItemType(int):
-    POWER_SHARD_OF_STRENGTH: ItemType
-    POWER_SHARD_OF_FOCUS: ItemType
-    POWER_SHARD_OF_HEALTH: ItemType
+    """Item ids; members are set from _ITEM_NAMES below (e.g. ItemType.JUNGLE_SHARD_OF_FOCUS)."""
+
+    COUNT = len(_ITEM_NAMES)
 
     def __repr__(self) -> str:
         return f"ItemType.{_ITEM_NAMES[self]}"
@@ -593,6 +605,10 @@ class Unit:
         self._require_visible()
         return self.strength_value
 
+    def focus(self) -> float:
+        self._require_visible()
+        return self.focus_value
+
     def attack_range(self) -> int:
         self._require_visible()
         return self.range_value
@@ -604,6 +620,16 @@ class Unit:
         return tiles
 
 
+class BuffCollection:
+    """The only buff the bot checks so far: stun."""
+
+    def __init__(self, stun: bool = False) -> None:
+        self.stun = stun
+
+    def has_stun(self) -> bool:
+        return self.stun
+
+
 class Champion(Unit):
     def __init__(self, world: World, cid: int, team: int, pos: Vec2, **kw: object) -> None:
         self._world = world
@@ -613,6 +639,7 @@ class Champion(Unit):
         self.hp = float(kw.pop("hp", 100))  # type: ignore[arg-type]
         self.max_hp = float(kw.pop("max_hp", self.hp))  # type: ignore[arg-type]
         self.strength_value = float(kw.pop("strength", 10))  # type: ignore[arg-type]
+        self.focus_value = float(kw.pop("focus", 100))  # type: ignore[arg-type]
         self.range_value = int(kw.pop("attack_range", 1))  # type: ignore[arg-type]
         self.move_speed = int(kw.pop("move_speed", 1))  # type: ignore[arg-type]
         self.alive = bool(kw.pop("alive", True))
@@ -622,6 +649,8 @@ class Champion(Unit):
         self.recalling = bool(kw.pop("recalling", False))
         self.stunned = bool(kw.pop("stunned", False))
         self.kind_value = ChampionType(kw.pop("kind", ChampionType.VESPER_VALE))  # type: ignore[arg-type]
+        self.ward_cd = int(kw.pop("ward_cooldown", 0))  # type: ignore[arg-type]
+        self.wards: list[Vec2] = []
         self.items: dict[int, int] = {}
         self.moved = False
         self.attacked = False
@@ -636,6 +665,34 @@ class Champion(Unit):
 
     def champion_name(self) -> ChampionType:
         return self.kind_value
+
+    def buffs(self) -> BuffCollection:
+        return BuffCollection(stun=self.stunned)
+
+    # wards (GameRules: one ward, placed within 2 tiles, charge recharges over 10 turns)
+    def ward_cooldown(self) -> int:
+        self._require_self()
+        return self.ward_cd
+
+    def ward_positions(self) -> list[Vec2]:
+        self._require_self()
+        return list(self.wards)
+
+    def ward_placement_tiles(self) -> Bitboard:
+        self._require_self()
+        if self.ward_cd > 0 or not self.alive:
+            return Bitboard()
+        tiles = Bitboard()
+        tiles.draw_chebyshev(self.pos, 2)
+        return tiles & ~(self._world.walls | self._world.holes | self._world.altars)
+
+    def place_ward(self, destination: Vec2) -> bool:
+        if not self.ward_placement_tiles().is_set(destination):
+            raise Error(64, "Invalid ward destination.")
+        self.wards = [destination]
+        self.ward_cd = 10
+        self._world.actions.append(("ward", self.id, destination))
+        return True
 
     def __repr__(self) -> str:
         side = "ally" if self.team_value == Team.ALLY else "enemy"
@@ -777,6 +834,8 @@ class Champion(Unit):
 
     def can_buy(self, item: ItemType, count: int = 1) -> bool:
         self._require_self()
+        if int(item) not in ITEM_COSTS:
+            return False  # emblems only come from combining shards
         on_spawn = self._world.spawns[Team.ALLY].is_set(self.pos) or not self.alive
         return count > 0 and on_spawn and self.gold >= item.cost() * count
 
@@ -784,13 +843,18 @@ class Champion(Unit):
         if not self.can_buy(item, count):
             raise Error(52, "Cannot buy item.")
         self.gold -= item.cost() * count
-        self.items[int(item)] = self.items.get(int(item), 0) + count
+        shards = self.items.get(int(item), 0) + count
+        # GameRules: matching shards combine into the emblem automatically.
+        emblems, shards = divmod(shards, combine_count(int(item)))
+        self.items[int(item)] = shards
+        if emblems:
+            self.items[int(item) + 1] = self.items.get(int(item) + 1, 0) + emblems
         self._world.actions.append(("buy", self.id, int(item), count))
 
 
 class Camp(Unit):
     def __init__(
-        self, world: World, cid: int, pos: Vec2, hp: float, group: CampGroup, kind: CampType = CampType.WOLF
+        self, world: World, cid: int, pos: Vec2, hp: float, group: CampGroup, kind: CampType = CampType.GEM_CLUSTER
     ) -> None:
         self._world = world
         self.kind_value = CampType(kind)
@@ -934,6 +998,7 @@ class World:
     draft_memory: bytes = b""
     draft_picks: dict[int, list[int]] = field(default_factory=lambda: {0: [], 1: []})
     team_size: int = 5
+    submitted_gems: dict[int, int] = field(default_factory=lambda: {0: 0, 1: 0})
     printed: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -1002,7 +1067,7 @@ class World:
         return self.add_champion(pos, Team.ENEMY, **kw)
 
     def add_camp_group(
-        self, positions: Iterable[Union[Vec2, tuple[int, int]]], hp: float = 50, kind: CampType = CampType.WOLF
+        self, positions: Iterable[Union[Vec2, tuple[int, int]]], hp: float = 50, kind: CampType = CampType.GEM_CLUSTER
     ) -> CampGroup:
         group = CampGroup(self, len(self.groups))
         for p in positions:
@@ -1084,6 +1149,9 @@ class World:
     def submits(self) -> list[tuple[int, Vec2]]:
         return [(a[1], a[2]) for a in self.actions if a[0] == "submit"]
 
+    def ward_placements(self) -> list[tuple[int, Vec2]]:
+        return [(a[1], a[2]) for a in self.actions if a[0] == "ward"]
+
     def recalls(self) -> list[int]:
         return [a[1] for a in self.actions if a[0] == "recall"]
 
@@ -1143,7 +1211,7 @@ def fuel_remaining() -> int:
 
 
 def global_submitted_gems(team: int) -> int:
-    return 0
+    return current_world().submitted_gems[team]
 
 
 def resign() -> None:

@@ -1,4 +1,4 @@
-"""get_visible_enemies, attack_first_in_range, attack_enemies."""
+"""get_visible_enemies and attack_first_in_range."""
 
 from __future__ import annotations
 
@@ -96,61 +96,3 @@ def test_a_kill_is_recorded_and_the_target_dies() -> None:
     enemy = world.add_enemy((6, 5), hp=30)
     bot.attack_first_in_range([enemy])
     assert not enemy.is_alive()
-
-
-# ----------------------------------------------------------------- attack_enemies
-
-
-def test_attacks_without_moving_when_already_in_range() -> None:
-    world = open_world()
-    enemy = world.add_enemy((6, 6))
-    bot.attack_enemies([enemy])
-    assert world.moves() == []
-    assert world.attacks() == [(0, int(enemy))]
-
-
-def test_chases_then_attacks_in_the_same_turn() -> None:
-    world = open_world()
-    enemy = world.add_enemy((7, 5))  # 2 tiles away, melee range 1
-    bot.attack_enemies([enemy])
-    assert len(world.moves()) == 1
-    assert world.me_champion().pos.chebyshev_distance(enemy.pos) == 1
-    assert world.attacks() == [(0, int(enemy))]
-
-
-def test_chases_the_closest_enemy() -> None:
-    world = open_world()
-    close = world.add_enemy((5, 8))  # 3 away
-    world.add_enemy((7, 9))  # 4 away, same side, so it stays in vision after our step
-    bot.attack_enemies(bot.get_visible_enemies())
-    assert world.me_champion().pos.chebyshev_distance(close.pos) == 2
-
-
-def test_does_not_move_when_movement_is_used_up() -> None:
-    world = open_world()
-    enemy = world.add_enemy((8, 5))
-    world.me_champion().moved = True
-    bot.attack_enemies([enemy])
-    assert world.moves() == [] and world.attacks() == []
-
-
-def test_enemy_behind_a_wall_is_not_attacked() -> None:
-    world = World.from_ascii(
-        """
-        . . # . .
-        . M # E .
-        . . # . .
-        """
-    )
-    enemy = world.add_enemy((3, 1))
-    bot.attack_enemies([enemy])
-    assert world.attacks() == []
-
-
-def test_chasing_one_enemy_while_another_leaves_vision_does_not_crash() -> None:
-    world = open_world(width=14, me_at=(5, 5))
-    chased = world.add_enemy((8, 5))  # 3 tiles east: closest, so we step east
-    behind = world.add_enemy((1, 5))  # 4 tiles west: visible now, 5 tiles away after we step
-    enemies = bot.get_visible_enemies()
-    assert set(map(int, enemies)) == {int(chased), int(behind)}
-    bot.attack_enemies(enemies)

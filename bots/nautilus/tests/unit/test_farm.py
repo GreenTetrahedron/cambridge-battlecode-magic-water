@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from unittest import mock
 
-import bot
 from bot import Bot
 from cambc import Vec2, World, game_map
 
@@ -95,30 +94,6 @@ def test_holds_position_while_standing_on_a_camp_spawn_tile() -> None:
     assert world.moves() == []
 
 
-def test_leader_waits_while_a_teammate_is_capturing() -> None:
-    world = farm_world(me_at=(1, 1))
-    group = world.add_camp_group([(4, 1)])
-    group.camps()[0].alive = False
-    world.add_ally((4, 1))  # teammate on the spawn tile
-    assert Bot().farm_camps(anchor=None) is True
-    assert world.moves() == []
-
-
-def test_follower_only_farms_camps_near_the_leader() -> None:
-    world = farm_world(me_at=(1, 1))
-    world.add_camp_group([(12, 1)])
-    leader_at = Vec2(2, 2)
-    assert Bot().farm_camps(anchor=leader_at) is False
-    assert world.actions == []
-
-
-def test_follower_farms_camps_within_the_leash() -> None:
-    world = farm_world(me_at=(1, 1))
-    world.add_camp_group([(4, 1)])
-    assert Bot().farm_camps(anchor=Vec2(2, 1)) is True
-    assert len(world.moves()) == 1
-
-
 def test_does_not_mutate_cached_spawn_tiles() -> None:
     world = farm_world(me_at=(5, 1))
     a = world.add_camp_group([(3, 1)])
@@ -127,12 +102,7 @@ def test_does_not_mutate_cached_spawn_tiles() -> None:
     before = [g.spawn_tiles().copy() for g in game_map.camp_groups()]
     b = Bot()
     b.farm_camps()
-    b.farm_camps(anchor=Vec2(5, 1))
     assert [g.spawn_tiles() for g in game_map.camp_groups()] == before
-
-
-def test_leash_constant_leaves_room_to_stand_next_to_a_camp() -> None:
-    assert bot.LEASH_RADIUS - 1 >= 1
 
 
 # ======================================================================= blocked respawns (00corners freeze)
@@ -159,13 +129,13 @@ def test_does_not_walk_onto_a_respawning_tile() -> None:
     assert world.me_champion().pos != Vec2(3, 1)
 
 
-def test_leader_does_not_wait_for_an_ally_blocking_a_respawn() -> None:
+def test_does_not_wait_for_an_ally_blocking_a_respawn() -> None:
     world = farm_world(me_at=(1, 1))
     blocked = world.add_camp_group([(4, 1)])
     blocked.set_respawning(timer=0)
     world.add_ally((4, 1))  # teammate standing on the tile, blocking it
     world.add_camp_group([(1, 5)])
-    assert Bot().farm_camps(anchor=None) is True
+    assert Bot().farm_camps() is True
     assert len(world.moves()) == 1
 
 
@@ -184,29 +154,21 @@ def test_approaches_a_live_camp_without_standing_on_empty_spawn_tiles() -> None:
     assert world.me_champion().pos != Vec2(3, 1)
 
 
-def test_follower_does_not_settle_on_a_blocked_respawn_tile() -> None:
-    world = farm_world(me_at=(6, 1))
-    world.add_camp_group([(4, 1)]).set_respawning(timer=0)
-    b = Bot()
-    b.take_turn(Vec2(3, 1))  # leader just past the camp; idle follower tightens up
-    assert world.me_champion().pos != Vec2(4, 1)
-
-
 def walk(world: World, b: Bot, turns: int) -> list[Vec2]:
-    """Run ``turns`` leader farm turns; return where we stood after each."""
+    """Run ``turns`` farm turns; return where we stood after each."""
     me = world.me_champion()
     trail = []
     for _ in range(turns):
         world.round += 1
         world.act_as(me)
-        b.farm_camps(anchor=None)
+        b.farm_camps()
         trail.append(me.pos)
     return trail
 
 
 def test_paths_around_a_respawning_tile_on_the_way_to_the_next_camp() -> None:
     """00corners round 1309: the route to the next camp crossed the just-captured camp's tile,
-    and the leader shuffled on/off it until it respawned."""
+    and the champion shuffled on/off it until it respawned."""
     world = World(width=13, height=13)
     world.vision_radius = 8
     world.act_as(world.add_ally((3, 3)))

@@ -13,6 +13,7 @@ from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 import bot
+import farming
 import randomness
 from bot import Bot
 from cambc import Vec2, World
@@ -144,20 +145,24 @@ def test_nearest_altar_of_nothing_is_none(world: World) -> None:
     assert bot.nearest_altar(world.altars.copy()) is None
 
 
-# ----------------------------------------------------------------- shared memory round-trip
+# ----------------------------------------------------------------- shared memory claims
 
 
 @fixtures_ok
-@given(x=st.integers(-50, 400), y=st.integers(-50, 400), rnd=st.integers(1, 100_000),
-       age=st.integers(0, bot.STALE_ROUNDS))
-def test_leader_position_round_trips(x: int, y: int, rnd: int, age: int) -> None:
+@given(group=st.none() | st.integers(0, 300), allies=st.integers(1, 6))
+def test_claims_round_trip_and_stay_in_their_byte(group: int | None, allies: int) -> None:
     world = World(width=4, height=4)
-    world.act_as(world.add_ally((0, 0)))
-    world.round = rnd
-    bot.write_leader_position(Vec2(x, y))
-    world.round = rnd + age
-    assert bot.read_leader_position() == Vec2(max(0, min(x, 255)), max(0, min(y, 255)))
-    assert world.shared[2:7] == bytearray(5), "bytes 2-6 are reserved and must stay untouched"
+    team = [world.add_ally((i % 4, i // 4)) for i in range(allies)]
+    me = world.act_as(team[-1])
+    rank = farming.ally_rank(me)
+    assert rank == allies - 1
+    farming.write_claim(rank, group)
+    expected = 0 if group is None or group >= 255 else group + 1
+    assert world.shared[rank] == expected
+    assert sum(1 for i, value in enumerate(world.shared) if value and i != rank) == 0
+    world.act_as(team[0])
+    claims = farming.other_claims(team[0])
+    assert claims == ({} if expected == 0 or allies == 1 else {expected - 1: rank})
 
 
 # ----------------------------------------------------------------- whole turns
@@ -193,13 +198,11 @@ def test_random_turns_never_crash_or_mutate_cached_boards(data: st.DataObject, l
 
     randomness._state = None
     b = Bot()
-    all_tiles = [Vec2(x, y) for y in range(layout.height) for x in range(layout.width)]
     for _ in range(data.draw(st.integers(1, 8))):
         world.round += 1
         world.act_as(me)
         me.submitting = False  # the fake never finishes a channel on its own
-        anchor = data.draw(st.none() | st.sampled_from(all_tiles))
-        b.take_turn(anchor)  # any cambc.Error here is a crash the real engine would log as "bot error"
+        b.take_turn()  # any cambc.Error here is a crash the real engine would log as "bot error"
 
     assert all(after is before for after, before in zip(
         [world.walls, world.holes, world.altars, *world.spawns, *(g.spawn_tiles() for g in world.groups)], cached,
