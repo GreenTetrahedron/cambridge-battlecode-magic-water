@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 
 from bot import Bot
-from cambc import Vec2, World
+from cambc import CampType, Vec2, World
 
 
 def open_world(width: int = 14, height: int = 12) -> World:
@@ -76,7 +76,9 @@ def lane(enemy_at: tuple[int, int], allies: list[tuple[int, int]] | None = None,
     for y in range(12):
         world.spawns[0].set(Vec2(0, y))
         world.spawns[1].set(Vec2(13, y))
-    world.act_as(world.add_ally((5, 5), hp=900, max_hp=900, strength=40, **me))
+    stats: dict = {"hp": 900, "max_hp": 900, "strength": 40}
+    stats.update(me)
+    world.act_as(world.add_ally((5, 5), **stats))
     for ally in allies or []:
         world.add_ally(ally)
     world.add_enemy(enemy_at, hp=500)
@@ -161,3 +163,131 @@ def test_nothing_to_farm_and_little_gold_stays() -> None:
     world.me_champion().gold = 50
     Bot().take_turn()
     assert world.recalls() == []
+
+
+def test_healthy_champion_banks_past_an_enemy_camping_the_altar() -> None:
+    """00quarry: CB stood by the altars and our back-off rule kept us from ever tributing."""
+    world = lane(enemy_at=(9, 4), gems=50)
+    world.altars.set(Vec2(9, 5))
+    Bot().take_turn()
+    assert world.me_champion().pos.x == 6  # kept walking to the altar instead of backing off
+
+
+def test_healthy_champion_next_to_the_altar_tributes_under_fire() -> None:
+    world = lane(enemy_at=(7, 4), gems=50)
+    world.altars.set(Vec2(6, 5))
+    Bot().take_turn()
+    assert world.submits() == [(0, Vec2(6, 5))]
+
+
+def test_hurt_champion_with_gems_still_backs_off() -> None:
+    world = lane(enemy_at=(7, 5), gems=50, hp=500)  # 500 / 900 = 56%: below BANK_UNDER_FIRE_HEALTH
+    world.altars.set(Vec2(9, 5))
+    Bot().take_turn()
+    assert world.me_champion().pos.x == 4  # stepped towards our spawn
+    assert world.submits() == []
+
+
+# ======================================================================= spawn camping (00interlock)
+
+
+def on_spawn(enemies: list[tuple[int, int]], allies: list[tuple[int, int]] | None = None, **me: object) -> World:
+    """Me on our spawn column at (0, 5), CB champions camping next to it."""
+    world = lane(enemy_at=enemies[0], **me)
+    world.me_champion().pos = Vec2(0, 5)
+    for enemy in enemies[1:]:
+        world.add_enemy(enemy, hp=500)
+    for ally in allies or []:
+        world.add_ally(ally, hp=900, max_hp=900)
+    return world
+
+
+def test_hurt_champion_on_spawn_still_hits_an_adjacent_camper() -> None:
+    world = on_spawn([(1, 5)], hp=300)
+    camper = world.champions[1]
+    Bot().take_turn()
+    assert world.attacks() == [(0, int(camper))]
+    assert world.moves() == []  # keeps healing on the spawn
+
+
+def test_alone_on_spawn_against_two_campers_waits() -> None:
+    world = on_spawn([(2, 5), (2, 6)])
+    Bot().take_turn()
+    assert world.moves() == []
+
+
+def test_two_ready_champions_go_out_together_against_two_campers() -> None:
+    world = on_spawn([(2, 5), (2, 6)], allies=[(0, 6)])
+    Bot().take_turn()
+    me = world.me_champion()
+    assert me.pos.x == 1 and me.pos.chebyshev_distance(Vec2(2, 5)) == 1  # stepped out next to a camper
+    assert len(world.attacks()) == 1
+
+
+def test_hurt_ally_does_not_count_as_ready() -> None:
+    world = on_spawn([(2, 5), (2, 6)], allies=[(0, 6)])
+    ally = next(c for c in world.champions if c.team_value == 0 and c.pos == Vec2(0, 6))
+    ally.hp = 300
+    Bot().take_turn()
+    assert world.moves() == []
+
+
+def test_hurt_champion_never_leaves_the_spawn_to_fight() -> None:
+    world = on_spawn([(2, 5)], hp=300)
+    Bot().take_turn()
+    assert world.moves() == []
+
+
+def test_no_campers_means_normal_turn_on_spawn() -> None:
+    world = on_spawn([(12, 5)])
+    world.add_camp_group([(3, 5)])
+    Bot().take_turn()
+    assert world.me_champion().pos == Vec2(1, 5) or world.me_champion().pos.x == 1  # walked out to farm
+
+
+def test_hurt_champion_does_not_start_a_fight_even_with_an_ally() -> None:
+    world = lane(enemy_at=(8, 5), allies=[(4, 4)], hp=400)  # 44% health
+    Bot().take_turn()
+    assert world.me_champion().pos.x == 4  # backed off instead of chasing
+
+
+def test_hurt_ally_does_not_count_towards_numbers() -> None:
+    world = lane(enemy_at=(8, 5), allies=[(4, 4)])
+    ally = next(c for c in world.champions if c.team_value == 0 and c.pos == Vec2(4, 4))
+    ally.hp = 30  # of 100
+    Bot().take_turn()
+    assert world.me_champion().pos.x == 4  # outnumbered: backed off
+
+
+def test_never_chases_an_enemy_far_away() -> None:
+    world = lane(enemy_at=(11, 5), allies=[(4, 4)])  # 6 tiles: beyond CHASE_RANGE
+    Bot().take_turn()
+    assert world.me_champion().pos.chebyshev_distance(Vec2(11, 5)) == 6
+
+
+def test_backing_off_from_enemies_at_our_camp_gives_the_camp_up() -> None:
+    """00anvil: Marcella stepped to her camp and back from the enemy guarding it for 500 rounds."""
+    world = lane(enemy_at=(8, 5))
+    world.add_camp_group([(9, 6)], kind=CampType.GEM_CLUSTER)
+    b = Bot()
+    b.target, b.opened, b.target_round = 0, True, world.round
+    b.camp_layout = None
+    b.farm_camps()  # builds the layout; keeps the target
+    world.actions.clear()
+    b.take_turn()
+    assert b.target is None
+    assert b.avoid_until[0] > world.round
+
+
+def test_too_hurt_to_fight_goes_home_instead_of_hovering() -> None:
+    world = lane(enemy_at=(9, 5), hp=420)  # 47%: above the recall line, below the fight line
+    world.add_camp_group([(13, 0)], kind=CampType.GEM_CLUSTER)
+    b = Bot()
+    b.take_turn()
+    assert world.me_champion().pos.x == 4  # walks away while the enemy can still hit a recall
+    assert world.recalls() == []
+    world.champions[-1].alive = False  # out of sight now
+    world.round += 1
+    world.act_as(world.me_champion())
+    b.take_turn()
+    assert world.recalls() == [0]  # still heading home: recall, don't walk back to the camp

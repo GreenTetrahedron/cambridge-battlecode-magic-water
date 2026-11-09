@@ -50,6 +50,7 @@ FALLBACK = (
 
 SMALL_MAP_AREA = 1600  # tiles; 00quarry is 35x29, 01hooks 31x31, 00interlock (a VV map) 40x40
 CLUSTER_HEAVY_SHARE = 0.8  # 00quarry 89% and 01hooks 86% clusters; the 4-pick VV maps are at most 67%
+PROSPECTOR_SHARE = 0.7  # first emblem: Prospector at ~80% clusters, Jungle at ~55% (section 5); 00anvil is 78%
 BUSY_ARENA_DENSITY = 0.028  # camps per tile: 02arena 0.033, 04compass 0.036 vs 00anvil 0.022
 
 CLUSTERS = (C.GEM_CLUSTER, C.GOLD_CLUSTER)
@@ -81,13 +82,18 @@ def choose_plan(size: int, kinds: list, area: int) -> tuple:
     return STANDARD.get(size, STANDARD[5])
 
 
+def cluster_heavy(side_kinds: list, share: float = CLUSTER_HEAVY_SHARE) -> bool:
+    """Gem and gold clusters make up at least ``share`` of the camps on our side (own and middle thirds)."""
+    return bool(side_kinds) and sum(kind in CLUSTERS for kind in side_kinds) / len(side_kinds) >= share
+
+
 def map_type_for(size: int, kinds: list, area: int, side_kinds: list) -> int:
     """Map type for the plan; ``side_kinds`` are the camp types in our own and middle zones."""
     if kinds and not any(kind in MONSTERS_FOR_PRISM_CHECK for kind in kinds):
         return MAP_MONOLITH_ONLY
     if size == 3:
         return MAP_SMALL_ARENA if area <= SMALL_MAP_AREA and len(kinds) / area >= BUSY_ARENA_DENSITY else MAP_STARVED
-    if side_kinds and sum(kind in CLUSTERS for kind in side_kinds) / len(side_kinds) >= CLUSTER_HEAVY_SHARE:
+    if cluster_heavy(side_kinds):
         return MAP_CLUSTER_RICH
     return MAP_NORMAL
 
@@ -182,7 +188,9 @@ def analyse_map(size: int) -> dict:
         "home": home,
         "backup": backup,
         "openings": openings,
-        "emblem": map_plan.PROSPECTOR if map_type == MAP_CLUSTER_RICH else map_plan.JUNGLE,
+        # Section 5: Prospector when clusters dominate our side, whatever the map type (00anvil is 3-pick
+        # "starved" but 80% clusters, and Mite opens Prospector there); Jungle on monster-heavy sides.
+        "emblem": map_plan.PROSPECTOR if cluster_heavy(side_kinds, PROSPECTOR_SHARE) else map_plan.JUNGLE,
         "groups": [map_plan.pack_group(zones[i], tiers[i], late[i]) for i in range(len(zones))],
     }
 

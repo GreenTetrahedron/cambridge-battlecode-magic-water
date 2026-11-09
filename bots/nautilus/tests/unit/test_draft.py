@@ -280,3 +280,17 @@ def test_champions_find_their_slot_in_the_drafted_plan() -> None:
     slot = plan.slot_for(ChampionType.ISSAC)
     assert slot == world.draft_picks[0].index(D.CASSI_AND_ISSAC)
     assert plan.opening(slot) is not None
+
+
+def test_three_pick_cluster_heavy_map_still_opens_prospector() -> None:
+    """00anvil: 3 picks, so the map type is starved, but 80% of the camps are clusters."""
+    world = World(width=40, height=40, team_size=3)  # few camps for its size: starved, not an arena
+    world.spawns[0].set(Vec2(0, 20))
+    world.spawns[1].set(Vec2(39, 20))
+    for x in range(2, 10):
+        world.add_camp_group([(x, 18)], kind=C.GOLD_CLUSTER)
+    world.add_camp_group([(5, 22)], kind=C.WOLF)
+    world.start_draft()
+    plan = drafted_plan(world)
+    assert plan.map_type == map_plan.MAP_STARVED
+    assert all(plan.first_emblem(slot) == map_plan.PROSPECTOR for slot in range(3))

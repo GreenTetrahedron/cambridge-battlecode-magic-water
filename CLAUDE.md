@@ -1,6 +1,6 @@
 # Cambridge Battlecode – Magic Water
 
-Python bots for Cambridge Battlecode (SDK 5.0.0). Our main bot is **`bots/nautilus`**.
+Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus`**.
 
 ## Game rules (always loaded)
 

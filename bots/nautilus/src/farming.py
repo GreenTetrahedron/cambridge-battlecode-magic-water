@@ -29,12 +29,17 @@ UNKNOWN_CAMP = (1350, 4, 40)  # a camp we can't read the type of is scored like 
 # Camp strength (damage per turn) from GameRules.md; clusters don't fight back.
 CAMP_STRENGTH = {C.WOLF: 20, C.ELK: 60, C.GOLEM: 120, C.GEM_CLUSTER: 0, C.GOLD_CLUSTER: 0, C.MONOLITH: 200}
 UNKNOWN_STRENGTH = 20
-SAFE_HEALTH_SHARE = 0.6  # skip groups that would cost more than this share of our current health to clear
+# Tough camps over several trips (mite-analysis.md 3.3: Mite takes elk and golem groups solo). Camps don't heal
+# between our visits (GameRules: only a captured group respawns at full health), so a champion can clear until it
+# has to recall, heal, and come back to finish.
+RECALL_SHARE = 0.45  # we go home at this share of max health (bot.RECALL_HEALTH_FRACTION)
+MAX_TRIPS = 3  # never plan more trips than this for one group
+RECALL_TURNS = 5  # a recall channel
 GOLD_PER_GEM = 5  # gold is worth this much less than a gem when scoring a camp
 UNREACHED = 65535  # DistanceField value for tiles a search did not reach
 
-MIDDLE_START_WEIGHT = 0.5  # the middle third counts half at round 0...
-FULL_PUSH_ROUND = 800  # ...rising to full weight by this round (section 3.2)
+MIDDLE_START_WEIGHT = 1.0  # the middle third counts as much as our own (Mite: 56-61% of captures are in the middle)
+FULL_PUSH_ROUND = 600  # ...rising to full weight by this round (section 3.2)
 MONOLITH_ROUND = 800  # monoliths only from here, and only when ahead (section 3.3)
 SPELL_COOLDOWN = 8  # turns between casts of a damage spell
 SPELL_FOCUS_MULTIPLIER = 2  # a typical camp-damage spell deals 2x focus
@@ -61,6 +66,17 @@ def damage_taken(kinds: list, damage: float) -> float:
         elapsed += health / damage
         taken += strength * elapsed  # this camp hits us every turn until it dies
     return taken
+
+
+def trips_needed(danger: float, health: float, max_health: float) -> int:
+    """Trips to clear a group dealing ``danger`` to us: this one until we must recall, then from full health."""
+    first = max(0.0, health - RECALL_SHARE * max_health)
+    if danger <= first:
+        return 1
+    per_trip = (1 - RECALL_SHARE) * max_health
+    if per_trip <= 0:
+        return MAX_TRIPS + 1
+    return 1 + int(-(-(danger - first) // per_trip))
 
 
 def zone_weight(zone: int, round_number: int) -> float:
@@ -95,10 +111,12 @@ def score_groups(
     ahead: bool,
     dangers: Optional[list[float]] = None,
     health_left: float = float("inf"),
+    max_health: float = float("inf"),
 ) -> dict[int, float]:
-    """Score every group we may farm; groups we must not (or can't survive) are left out.
+    """Score every group we may farm; groups we must not (or can't clear in MAX_TRIPS trips) are left out.
 
-    ``dangers``: damage each group would deal us while we clear it (see damage_taken).
+    ``dangers``: damage each group would deal us while we clear it (see damage_taken), already reduced by
+    our camp-damage passives. Each extra trip costs a recall and the walk back.
     """
     monoliths_allowed = now >= MONOLITH_ROUND and ahead
     scores: dict[int, float] = {}
@@ -106,12 +124,13 @@ def score_groups(
         walk = walks[i]
         if i in excluded or walk >= UNREACHED or (late_only[i] and not monoliths_allowed):
             continue
-        if dangers is not None and dangers[i] > SAFE_HEALTH_SHARE * health_left:
+        trips = 1 if dangers is None else trips_needed(dangers[i], health_left, max_health)
+        if trips > MAX_TRIPS:
             continue
         weight = zone_weight(zones[i], now)
         if weight <= 0:
             continue
-        wait = max(0, respawn_at.get(i, 0) - now - walk)
+        wait = max(0, respawn_at.get(i, 0) - now - walk) + (trips - 1) * (RECALL_TURNS + 2 * walk)
         scores[i] = score_group(value, weight, walk, health / damage, wait)
     return scores
 

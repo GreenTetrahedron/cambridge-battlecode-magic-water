@@ -8,7 +8,7 @@ import bot
 import farming
 import map_plan
 from bot import Bot
-from cambc import CampType, ChampionDraft, ChampionType, Vec2, World
+from cambc import CampType, ChampionDraft, ChampionType, ItemType, Vec2, World
 from map_plan import ZONE_ENEMY, ZONE_MIDDLE, ZONE_OWN, ZONE_UNREACHABLE
 
 C = CampType
@@ -26,7 +26,8 @@ def test_group_reward_sums_health_and_value() -> None:
 def test_zone_weight_pushes_into_the_middle_over_time() -> None:
     assert farming.zone_weight(ZONE_OWN, 0) == 1.0
     assert farming.zone_weight(ZONE_MIDDLE, 0) == farming.MIDDLE_START_WEIGHT
-    assert farming.zone_weight(ZONE_MIDDLE, 400) == pytest.approx(0.75)
+    half = farming.FULL_PUSH_ROUND // 2
+    assert farming.zone_weight(ZONE_MIDDLE, half) == pytest.approx((1 + farming.MIDDLE_START_WEIGHT) / 2)
     assert farming.zone_weight(ZONE_MIDDLE, 5000) == 1.0
     assert farming.zone_weight(ZONE_ENEMY, 1500) == farming.zone_weight(ZONE_UNREACHABLE, 0) == 0.0
 
@@ -45,9 +46,19 @@ def test_damage_taken_kills_the_weakest_camp_first() -> None:
     assert farming.damage_taken([C.ELK, C.WOLF], 50) == pytest.approx(20 * 27 + 60 * (27 + 48))
 
 
-def test_group_we_cannot_survive_alone_is_left_out() -> None:
-    scores = score([5, 5], dangers=[100.0, 700.0], health_left=1000)
-    assert set(scores) == {0}  # 700 > 60% of 1000
+def test_trips_needed_counts_recalls() -> None:
+    # 1000 max health, recall at 45%: 550 to spend now from full health, 550 per later trip
+    assert farming.trips_needed(500, 1000, 1000) == 1
+    assert farming.trips_needed(600, 1000, 1000) == 2
+    assert farming.trips_needed(1650, 1000, 1000) == 3
+    assert farming.trips_needed(1700, 1000, 1000) == 4
+    assert farming.trips_needed(100, 400, 1000) == 2  # already near recall health
+
+
+def test_group_needing_too_many_trips_is_left_out() -> None:
+    scores = score([5, 5, 5], dangers=[100.0, 700.0, 2000.0], health_left=1000, max_health=1000)
+    assert set(scores) == {0, 1}  # 2000 needs 4 trips
+    assert scores[1] < scores[0]  # the second trip costs a recall and the walk back
 
 
 def score(walks: list[int], **kw: object) -> dict[int, float]:
@@ -285,3 +296,19 @@ def test_hurt_champion_only_takes_safe_camps() -> None:
     b = Bot()
     b.farm_camps()
     assert b.target == 1
+
+
+def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
+    world = farm_world(hp=1500, strength=200)
+    world.add_camp_group([(4, 4)], kind=C.GOLEM)  # 5000 health, 120 damage a turn: ~2670 damage to clear
+    b = Bot()
+    b.farm_camps()
+    assert b.target is None  # 4 trips without help
+    me = world.me_champion()
+    me.items[int(ItemType.JUNGLE_EMBLEM_OF_STRENGTH)] = 1
+    me.items[int(ItemType.DURABILITY_EMBLEM_OF_HEALTH)] = 1  # ~1680 damage: 3 trips
+    world.round += bot.RESCORE_ROUNDS
+    world.act_as(me)
+    assert b.camp_damage_factor() == pytest.approx(0.63)
+    b.farm_camps()
+    assert b.target == 0

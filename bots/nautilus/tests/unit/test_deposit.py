@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import bot
 import map_plan
-from bot import DEPOSIT_THRESHOLD, NEAR_ALTAR_RANGE, NEAR_ALTAR_THRESHOLD, Bot
+from bot import DEPOSIT_THRESHOLD, MID_BAG_RANGE, MID_BAG_THRESHOLD, NEAR_ALTAR_RANGE, NEAR_ALTAR_THRESHOLD, Bot
 from cambc import ChampionDraft, Vec2, World, game_map
 
 # 16 wide: altar at (14, 2) is 10 tiles from M at (4, 2) -> further than NEAR_ALTAR_RANGE.
@@ -49,7 +49,7 @@ def test_enough_gems_and_near_altar_heads_there() -> None:
 
 
 def test_medium_bag_ignores_far_altars() -> None:
-    world, b = setup(FAR_ALTAR, gems=DEPOSIT_THRESHOLD - 1)
+    world, b = setup(FAR_ALTAR, gems=MID_BAG_THRESHOLD - 1)
     assert b.deposit() is False
     assert world.actions == []
 
@@ -132,3 +132,10 @@ def test_near_enemy_side_altar_is_not_banked_at() -> None:
     world.draft_memory = plan_with_altars(home=(7, 0))
     b.deposit()
     assert b.focused_altar == Vec2(7, 0)
+
+
+def test_bigger_bag_banks_at_an_altar_further_away() -> None:
+    world, b = setup(FAR_ALTAR, gems=MID_BAG_THRESHOLD)  # altar 10 tiles away: within MID_BAG_RANGE
+    assert MID_BAG_RANGE >= 10
+    assert b.deposit() is True
+    assert b.focused_altar == Vec2(14, 2)
