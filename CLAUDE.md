@@ -62,10 +62,12 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
 
 ## Match tools and reference runs
 
-- `scripts/run_matches.py`: plays nautilus vs CB on maps; saves `<map>.json`, `.repl26a`, `.log` and `results.csv`
-  (map, rounds, winner, gems, `bot_errors`, seconds). Options: `--maps a b`, `--jobs 8`, `--out replays/<name>`,
-  `--bot`, `--opponent`, `--rounds`. It pre-builds both bots (parallel builds once corrupted one). Full pool with
-  `--jobs 8` takes about 10 minutes. Our bot is always team A.
+- `scripts/run_matches.py`: plays nautilus vs CB on maps; saves `<map>.json`, `.repl26a`, `results.csv` (map, rounds,
+  winner, gems, `bot_errors`) and `batch.log`. Options: `--maps a b`, `--jobs` (default 8), `--out replays/<name>`,
+  `--bot`, `--opponent`, `--rounds`. It runs everything through one `cambc run-batch` call with a compiled-bot cache
+  (`CAMBC_WASMTIME_CACHE`, default `.cambc/wasmtime-cache`): the full pool takes about 1 minute. A match's cost is
+  almost all startup (build + compile), and `cambc run` rebuilds both bots every time; parallel `cambc run`s also
+  race on `bots/<name>/.cambc/build/bot.wasm` ("expected at least one module field"). Our bot is always team A.
 - `replays/analysis-tools/` (git-ignored):
   - `fuel_compare.py BEFORE_DIR AFTER_DIR`: wins, gems, bot errors, out-of-fuel turns, maps that flipped.
   - `compare.py <tools dir> <repo root>`: nautilus vs Mite metrics on 00anvil, 00interlock, 00quarry, 00gem-fields,
@@ -75,6 +77,11 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - `pool-after-six-fixes`: commit 6901cef, 75/128
   - `pool-after-fuel-fix`: fuel optimisations, 76/128
   - `pool-after-party-fix`: party farming and safe banking, 83/128
+  - `pool-after-fuel-fix-2`: cheaper rescoring (cached party sizes, inlined scoring loop), 84/128, 6 out-of-fuel
+    turns per game
+  - `pool-after-caching`: cached static walls and home altars, 83/128, 5 out-of-fuel turns per game
+  - `pool-after-casting`: abilities cast like Mite (`casting.py`), 117/128, median gems 1010, 10 out-of-fuel turns
+    per game
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.
@@ -105,3 +112,8 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   order is the same in draft and play.
 - Moving onto a known occupied tile raises (use `try_move`). A stunned champion can't act: check `buffs().has_stun()`.
 - 02guardians: every tile next to the only altar is a wall, hole or monolith, so banking needs a monolith killed.
+- Abilities: `ability.use(target)`; one successful cast per turn. A dash moves up to 2 tiles **without** using the
+  walk, and raises "Destination is unreachable within movement range" for an illegal tile. A spell with
+  `exclusive_with_movement` ends the walk for the turn (attacking is still allowed). An attack reset gives the attack
+  back. `valid_tiles()` raises ValueError for an attack reset (no casting range). Replay summaries don't log casts;
+  infer them from per-round `monsterDamageDone` / `shieldingDone` jumps in `championTimelines`.

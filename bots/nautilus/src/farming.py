@@ -30,6 +30,10 @@ UNKNOWN_CAMP = (1350, 4, 40)  # a camp we can't read the type of is scored like 
 # Camp strength (damage per turn) from GameRules.md; clusters don't fight back.
 CAMP_STRENGTH = {C.WOLF: 20, C.ELK: 60, C.GOLEM: 120, C.GEM_CLUSTER: 0, C.GOLD_CLUSTER: 0, C.MONOLITH: 200}
 UNKNOWN_STRENGTH = 20
+# (health, strength) keyed by plain int camp type: hashing a CampType enum costs far more fuel in the sandbox.
+# CampType keys still find these (an IntEnum hashes like its int).
+HEALTH_AND_STRENGTH = {int(kind): (CAMP_REWARDS[kind][0], CAMP_STRENGTH[kind]) for kind in CAMP_REWARDS}
+UNKNOWN_HEALTH_AND_STRENGTH = (UNKNOWN_CAMP[0], UNKNOWN_STRENGTH)
 # Tough camps over several trips (mite-analysis.md 3.3: Mite takes elk and golem groups solo). Camps don't heal
 # between our visits (GameRules: only a captured group respawns at full health), so a champion can clear until it
 # has to recall, heal, and come back to finish.
@@ -44,8 +48,7 @@ UNREACHED = 65535  # DistanceField value for tiles a search did not reach
 MIDDLE_START_WEIGHT = 1.0  # the middle third counts as much as our own (Mite: 56-61% of captures are in the middle)
 FULL_PUSH_ROUND = 600  # ...rising to full weight by this round (section 3.2)
 MONOLITH_ROUND = 800  # monoliths only from here, and only when ahead (section 3.3)
-SPELL_COOLDOWN = 8  # turns between casts of a damage spell
-SPELL_FOCUS_MULTIPLIER = 2  # a typical camp-damage spell deals 2x focus
+SPELL_COOLDOWN = 8  # turns between casts of an ability (every ability has an 8-turn cooldown)
 
 CLAIM_BYTES = 6  # shared-memory bytes 0-5: one claim per champion body (Cassi and Issac are two)
 
@@ -60,10 +63,12 @@ def group_reward(kinds: list) -> tuple[int, float]:
     return health, value
 
 
-def damage_taken(kinds: list, damage: float) -> float:
-    """Damage a group deals us while we clear it alone, killing the weakest camp first."""
-    camps = sorted((CAMP_REWARDS.get(kind, UNKNOWN_CAMP)[0], CAMP_STRENGTH.get(kind, UNKNOWN_STRENGTH))
-                   for kind in kinds)
+def damage_taken(kinds, damage: float) -> float:
+    """Damage a group deals us while we clear it alone, killing the weakest camp first.
+
+    ``kinds``: camp types, or their ints (cheaper); None or an unknown value counts as an unknown camp.
+    """
+    camps = sorted(HEALTH_AND_STRENGTH.get(kind, UNKNOWN_HEALTH_AND_STRENGTH) for kind in kinds)
     elapsed, taken = 0.0, 0.0
     for health, strength in camps:
         elapsed += health / damage
@@ -105,9 +110,13 @@ def zone_weight(zone: int, round_number: int) -> float:
     return 0.0
 
 
-def damage_per_turn(strength: float, focus: float) -> float:
-    """Rough damage we deal to a camp each turn: a basic attack plus a spell every few turns."""
-    return max(1.0, strength + SPELL_FOCUS_MULTIPLIER * focus / SPELL_COOLDOWN)
+def damage_per_turn(strength: float, focus: float, resets: int = 0, focus_multiplier: float = 0.0) -> float:
+    """Rough damage we deal to a camp each turn: a basic attack, plus the casts we really make on cooldown.
+
+    ``resets``: attack-reset slots (an extra basic attack every cooldown). ``focus_multiplier``: summed focus
+    multipliers of our damaging slots (spells, stuns that hurt, a dash landing), each cast once per cooldown.
+    """
+    return max(1.0, strength * (1 + resets / SPELL_COOLDOWN) + focus_multiplier * focus / SPELL_COOLDOWN)
 
 
 def score_group(value: float, weight: float, walk: int, clear_turns: float, wait: int) -> float:
@@ -129,6 +138,7 @@ def score_groups(
     health_left: float = float("inf"),
     max_health: float = float("inf"),
     claimed: Optional[dict[int, int]] = None,
+    parties: Optional[list[Optional[int]]] = None,
 ) -> dict[int, float]:
     """Score every group we may farm; groups we must not (or can't clear in MAX_TRIPS trips) are left out.
 
@@ -136,27 +146,42 @@ def score_groups(
     our camp-damage passives. Each extra trip costs a recall and the walk back. A group too tough to clear
     alone needs a party (see party_size): we share its clearing and its reward.
     ``claimed``: how many teammates claim each group; a group is full once that reaches its party size.
+    ``parties``: each group's party_size for ``max_health``, if the caller cached them (it costs fuel).
     """
+    # Fuel: this runs over every group on each rescore (40+ on big maps), so the loop avoids function calls
+    # (each costs several k fuel in the sandbox); the maths is trips_needed / zone_weight / score_group inlined.
     monoliths_allowed = now >= MONOLITH_ROUND and ahead
     claimed = claimed or {}
+    weights = [zone_weight(zone, now) for zone in range(4)]  # map_plan zones are 0-3
+    first = max(0.0, health_left - RECALL_SHARE * max_health)  # damage we can take before our first recall
     scores: dict[int, float] = {}
     for i, (health, value) in enumerate(rewards):
         walk = walks[i]
-        if i in excluded or walk >= UNREACHED or (late_only[i] and not monoliths_allowed):
+        if walk >= UNREACHED or i in excluded or (late_only[i] and not monoliths_allowed):
             continue
-        party = 1 if dangers is None else party_size(dangers[i], max_health)
-        if party is None or claimed.get(i, 0) >= party:
-            continue
-        trips = 1 if dangers is None else trips_needed(dangers[i] / (party * party), health_left, max_health)
-        if trips > MAX_TRIPS:
-            continue
-        weight = zone_weight(zones[i], now)
+        weight = weights[zones[i]]
         if weight <= 0:
             continue
-        if party > 1 and claimed.get(i, 0) > 0:
+        if dangers is None:
+            party, trips = 1, 1
+        else:
+            party = parties[i] if parties is not None else party_size(dangers[i], max_health)
+            if party is None:
+                continue
+            shared = dangers[i] / (party * party)
+            trips = 1 if shared <= first else trips_needed(shared, health_left, max_health)
+            if trips > MAX_TRIPS:
+                continue
+        teammates = claimed.get(i, 0)
+        if teammates >= party:
+            continue
+        if party > 1 and teammates:
             weight *= PARTY_JOIN_BONUS  # join a teammate rather than start another party
-        wait = max(0, respawn_at.get(i, 0) - now - walk) + (trips - 1) * (RECALL_TURNS + 2 * walk)
-        scores[i] = score_group(value / party, weight, walk, health / (damage * party), wait)
+        wait = respawn_at.get(i, 0) - now - walk
+        wait = wait if wait > 0 else 0
+        if trips > 1:
+            wait += (trips - 1) * (RECALL_TURNS + 2 * walk)
+        scores[i] = weight * (value / party) / (walk + health / (damage * party) + wait + 1)
     return scores
 
 

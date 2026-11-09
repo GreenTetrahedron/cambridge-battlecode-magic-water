@@ -23,7 +23,7 @@ from array import array
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Union
+from typing import Any, Union
 
 UNREACHED = 65535  # [measured] DistanceField value for unvisited tiles and walls
 SHARED_MEMORY_SIZE = 8  # [measured]
@@ -635,6 +635,207 @@ class BuffCollection:
         return self.stun
 
 
+# --------------------------------------------------------------------------- abilities
+# Field values [measured] on 00expanse (see the casting probe in the casting tests' docstring).
+
+
+@dataclass
+class AbilityAttackReset:
+    max_cooldown: int = 8
+    exclusive_with_movement: bool = False
+    enhanced_attack: bool = False
+
+
+@dataclass
+class AbilityDamage:
+    max_cooldown: int = 8
+    exclusive_with_movement: bool = True
+    range: float = 4.0
+    modifier: float = 2.0
+
+
+@dataclass
+class AbilityAoeDamage:
+    max_cooldown: int = 8
+    exclusive_with_movement: bool = True
+    range: float = 4.0
+    modifier: float = 1.0
+    radius: float = 1.0
+    duration: int = 0
+
+
+@dataclass
+class AbilityCc:
+    max_cooldown: int = 8
+    exclusive_with_movement: bool = False
+    range: float = 4.0
+    modifier: float = 0.0
+    duration: int = 1
+
+
+@dataclass
+class AbilityHeal:
+    max_cooldown: int = 8
+    exclusive_with_movement: bool = False
+    range: float = 4.0
+    modifier: float = 3.0
+
+
+@dataclass
+class AbilityDash:
+    max_cooldown: int = 8
+    exclusive_with_movement: bool = False
+    range: float = 2.0
+    radius: float = 0.0
+    modifier: float = 0.0
+    duration: int = 0
+
+
+@dataclass
+class AbilityShield:
+    max_cooldown: int = 8
+    exclusive_with_movement: bool = False
+    range: float = 4.0
+    modifier: float = 1.5
+    duration: int = 5
+
+
+AbilityInfo = Union[AbilityAttackReset, AbilityDamage, AbilityAoeDamage, AbilityCc, AbilityHeal, AbilityDash, AbilityShield]
+
+
+def _kit(kind: int) -> tuple:
+    """Both ability slots of a champion type (GameRules roster; drafted champions [measured])."""
+    T = ChampionType
+    kits: dict[int, tuple] = {
+        T.VESPER_VALE: (AbilityAttackReset(), AbilityDash()),
+        T.VENDETTA: (AbilityAttackReset(), AbilityDash()),
+        T.ISSAC: (AbilityAttackReset(), AbilityDash()),
+        T.HEART_OF_RUIN: (AbilityShield(modifier=1.5), AbilityDash(radius=1.0, modifier=1.5, duration=1)),
+        T.MARCELLA: (AbilityAttackReset(enhanced_attack=True), AbilityDamage(modifier=2.0)),
+        T.CASSI: (AbilityDamage(modifier=2.0), AbilityCc()),
+        T.PRISM: (AbilityCc(exclusive_with_movement=True, modifier=1.5), AbilityAoeDamage(modifier=1.0)),
+        T.STELLAR: (AbilityDamage(modifier=2.0), AbilityAoeDamage(modifier=1.4)),
+        T.TAVI: (AbilityAttackReset(), AbilityCc(exclusive_with_movement=True, modifier=1.6)),
+        T.WILLOW: (AbilityHeal(modifier=3.0), AbilityAttackReset()),
+        T.REN: (AbilityCc(exclusive_with_movement=True, modifier=1.1), AbilityDash()),
+        T.VARG: (AbilityAttackReset(), AbilityShield(modifier=2.5)),
+        T.RYTH: (AbilityAoeDamage(modifier=1.0, duration=1), AbilityAttackReset()),
+    }
+    return kits[kind]
+
+
+class Ability:
+    """One ability slot. Casting rules [measured]: one cast per turn; a dash moves without using the walk;
+    a spell that excludes walking ends the walk for the turn; an attack reset gives the attack back;
+    a reset has no casting range (valid_tiles raises ValueError); a bad dash tile raises Error."""
+
+    def __init__(self, owner: Champion, slot: int, info: AbilityInfo) -> None:
+        self._owner = owner
+        self._slot = slot
+        self._info: Any = info  # one of the Ability* payloads; their fields differ by kind
+
+    def slot(self) -> int:
+        return self._slot
+
+    def info(self, kind: object = None) -> AbilityInfo:
+        return self._info
+
+    def cooldown(self) -> int:
+        return self._owner.cooldowns[self._slot]
+
+    def is_ready(self) -> bool:
+        return self.cooldown() == 0
+
+    def is_on_cooldown(self) -> bool:
+        return self.cooldown() > 0
+
+    def is_attack_reset(self) -> bool:
+        return isinstance(self._info, AbilityAttackReset)
+
+    def is_damage(self) -> bool:
+        return isinstance(self._info, AbilityDamage)
+
+    def is_aoe_damage(self) -> bool:
+        return isinstance(self._info, AbilityAoeDamage)
+
+    def is_cc(self) -> bool:
+        return isinstance(self._info, AbilityCc)
+
+    def is_heal(self) -> bool:
+        return isinstance(self._info, AbilityHeal)
+
+    def is_dash(self) -> bool:
+        return isinstance(self._info, AbilityDash)
+
+    def is_shield(self) -> bool:
+        return isinstance(self._info, AbilityShield)
+
+    def damage_amount(self, target: object = None) -> float:
+        return getattr(self._info, "modifier", 0.0) * self._owner.focus_value if not self.is_shield() else 0.0
+
+    def shield_amount(self, target: object = None) -> float:
+        return self._info.modifier * self._owner.focus_value if self.is_shield() else 0.0
+
+    def valid_tiles(self) -> Bitboard:
+        if self.is_attack_reset():
+            raise ValueError("ability has no casting range")  # [measured]
+        tiles = Bitboard()
+        tiles.draw_chebyshev(self._owner.pos, int(self._info.range))
+        return tiles
+
+    def use(self, target: object = None) -> bool:
+        owner = self._owner
+        owner._require_self()
+        world = owner._world
+        if not owner.can_cast():
+            raise Error(26, "Champion cannot cast.")
+        if not self.is_ready():
+            raise Error(28, "Ability is on cooldown.")
+        info = self._info
+        if self.is_attack_reset():
+            owner.attacked = False
+            if info.enhanced_attack:
+                owner.enhanced = True
+        elif self.is_shield():
+            owner.shield += self.shield_amount()
+        elif self.is_dash():
+            if not isinstance(target, Vec2):
+                raise Error(32, "Bad dash destination.")
+            blocked = world.blocked_for_me()
+            if blocked.is_set(target):
+                raise Error(22, "Known occupied destination.")
+            paths = (blocked & ~world.holes).reachable_tiles(owner.pos, int(info.range)) & ~world.holes
+            if not paths.is_set(target):
+                raise Error(38, "Destination is unreachable within movement range.")  # [measured]
+            owner.pos = target
+            if info.radius > 0:
+                for unit in world.units_near(target, int(info.radius), owner.team_value):
+                    world.hurt(unit, self.damage_amount(), stun=info.duration > 0)
+        elif self.is_aoe_damage():
+            if not isinstance(target, Vec2) or owner.pos.chebyshev_distance(target) > info.range:
+                raise Error(31, "Out of range.")
+            for unit in world.units_near(target, int(info.radius), owner.team_value):
+                world.hurt(unit, self.damage_amount(), stun=info.duration > 0)
+        elif self.is_heal():
+            if not isinstance(target, Champion) or target.team_value != owner.team_value or target is owner:
+                raise Error(30, "Bad target.")
+            target.hp = min(target.max_hp, target.hp + self.damage_amount())
+        else:  # damage / cc on a unit
+            if not isinstance(target, Unit) or not target.is_visible():
+                raise Error(97, NOT_IN_VISION)
+            if owner.pos.chebyshev_distance(target.pos) > info.range:
+                raise Error(31, "Out of range.")
+            if isinstance(target, Champion) and target.team_value == owner.team_value:
+                raise Error(30, "Bad target.")
+            world.hurt(target, self.damage_amount(), stun=self.is_cc())
+        if info.exclusive_with_movement:
+            owner.moved = True
+        owner.cast = True
+        owner.cooldowns[self._slot] = info.max_cooldown
+        world.actions.append(("cast", owner.id, self._slot, target))
+        return True
+
+
 class Champion(Unit):
     def __init__(self, world: World, cid: int, team: int, pos: Vec2, **kw: object) -> None:
         self._world = world
@@ -657,10 +858,27 @@ class Champion(Unit):
         self.ward_cd = int(kw.pop("ward_cooldown", 0))  # type: ignore[arg-type]
         self.wards: list[Vec2] = []
         self.items: dict[int, int] = {}
+        # Abilities are opt-in (``kit=True``) so tests that predate casting keep their exact moves.
+        self.kit = bool(kw.pop("kit", False))
+        self.cooldowns = list(kw.pop("cooldowns", [0, 0]))  # type: ignore[call-overload]
+        self.shield = 0.0
+        self.enhanced = False  # Marcella: the next basic attack stuns
+        self.cast = False
         self.moved = False
         self.attacked = False
         if kw:
             raise TypeError(f"unknown champion options: {sorted(kw)}")
+
+    def abilities(self) -> tuple:
+        self._require_self()
+        if not self.kit:
+            return ()
+        return tuple(Ability(self, slot, info) for slot, info in enumerate(_kit(self.kind_value)))
+
+    def can_cast(self) -> bool:
+        self._require_self()
+        return (self.kit and self.alive and not self.cast and not self.submitting and not self.recalling
+                and not self.stunned)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Champion) and self.id == other.id
@@ -808,6 +1026,9 @@ class Champion(Unit):
             raise Error(42, "Bad attack target.")
         world.actions.append(("attack", self.id, int(target)))
         self.attacked = True
+        if self.enhanced and isinstance(target, Champion):
+            target.stunned = True
+        self.enhanced = False
         if isinstance(target, Camp):
             for camp in target.group._camps:  # damage wakes the whole group
                 camp.awake = True
@@ -1094,6 +1315,7 @@ class World:
         self.me_id = champion.id
         champion.moved = False
         champion.attacked = False
+        champion.cast = False
         return champion
 
     def start_draft(self) -> None:
@@ -1145,6 +1367,28 @@ class World:
         if self.me_id is not None:
             blocked.set(self.me_champion().pos, False)
         return blocked
+
+    def units_near(self, center: Vec2, radius: int, team: int) -> list[Unit]:
+        """Living enemy champions and camps within ``radius`` of ``center`` (what a spell from ``team`` hits)."""
+        units: list[Unit] = [c for c in self.champions if c.alive and c.team_value != team]
+        units += [camp for camp in self.camps() if camp.alive]
+        return [u for u in units if u.pos.chebyshev_distance(center) <= radius]
+
+    def hurt(self, unit: Unit, damage: float, stun: bool = False) -> None:
+        """Spell damage: wakes a camp's group, may stun a champion, kills at 0 health."""
+        if isinstance(unit, Camp):
+            for camp in unit.group._camps:
+                camp.awake = True
+        elif stun and isinstance(unit, Champion):
+            unit.stunned = True
+        unit.hp -= damage
+        if unit.hp <= 0:
+            unit.hp = 0
+            self.kill(unit)
+
+    def casts(self) -> list[tuple]:
+        """(champion id, slot, target) of each successful cast."""
+        return [(a[1], a[2], a[3]) for a in self.actions if a[0] == "cast"]
 
     def kill(self, unit: Unit) -> None:
         if isinstance(unit, (Champion, Camp)):

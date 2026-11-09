@@ -309,18 +309,18 @@ def test_champion_finds_its_opening_slot_by_type() -> None:
 
 
 def test_two_champions_team_up_on_a_camp_too_tough_alone() -> None:
-    world = farm_world(hp=300)
+    world = farm_world(hp=300, strength=90)
     world.add_camp_group([(4, 4)], kind=C.ELK)  # 60 damage a turn for ~27 turns: ~1600 damage, 6 trips alone
     first = Bot()
     first.farm_camps()
     assert first.target == 0
     assert first.party_for(0) == 2
-    second_champion = world.add_ally((1, 6), hp=300, strength=65, focus=100)
+    second_champion = world.add_ally((1, 6), hp=300, strength=90, focus=100)
     world.act_as(second_champion)
     second = Bot()
     second.farm_camps()
     assert second.target == 0  # joins the first
-    world.act_as(world.add_ally((1, 2), hp=300, strength=65, focus=100))
+    world.act_as(world.add_ally((1, 2), hp=300, strength=90, focus=100))
     third = Bot()
     third.farm_camps()
     assert third.target is None  # the pair is complete

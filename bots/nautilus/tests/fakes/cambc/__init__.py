@@ -7,6 +7,14 @@ cannot pick it up.
 
 from cambc import draft, game_map, vision
 from cambc._fake import (
+    Ability,
+    AbilityAoeDamage,
+    AbilityAttackReset,
+    AbilityCc,
+    AbilityDamage,
+    AbilityDash,
+    AbilityHeal,
+    AbilityShield,
     Bitboard,
     Camp,
     CampType,
@@ -38,6 +46,7 @@ from cambc._fake import (
 )
 
 __all__ = [
+    "Ability", "AbilityAoeDamage", "AbilityAttackReset", "AbilityCc", "AbilityDamage", "AbilityDash", "AbilityHeal", "AbilityShield",
     "Bitboard", "Camp", "CampType", "Champion", "ChampionDraft", "ChampionStats", "ChampionType", "DistanceField",
     "DraftMemoryBuffer", "Error",
     "ItemType", "SharedMemoryBuffer", "StopSimulation", "Team", "Unit", "Vec2", "World", "champions",

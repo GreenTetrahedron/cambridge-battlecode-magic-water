@@ -34,7 +34,7 @@ ignore = ["UP045"]
 
 [tool.ruff.lint.isort]
 # `cambc` is grouped with the bot modules (it is a local fake under tests), matching the existing style.
-known-first-party = ["bot", "draft", "farming", "map_plan", "shopping", "randomness", "helpers", "cambc"]
+known-first-party = ["bot", "casting", "draft", "farming", "map_plan", "shopping", "randomness", "helpers", "cambc"]
 
 [tool.ruff.lint.per-file-ignores]
 # The fake mirrors the engine API, so it shadows builtins and keeps engine-style signatures.
