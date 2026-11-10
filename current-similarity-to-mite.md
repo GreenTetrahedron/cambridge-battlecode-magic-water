@@ -7,13 +7,13 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 
 | | |
 |---|---|
-| Bot | **nautilus-v6** (`bots/nautilus-v6`): nautilus-v5 plus the stall fixes, prize groups, even fights and whole-team gates of 2026-11-10 (see "Stalls", "Prizes", "Fighting") |
-| Code state | commit `4e58424` (v5) plus the v6 stall fixes, prizes, fights and gate squads (not yet committed) |
+| Bot | **nautilus-v6** (`bots/nautilus-v6`): nautilus-v5 plus the stall fixes, prize groups, even fights, whole-team gates and safer retreats of 2026-11-10 (see "Stalls", "Prizes", "Fighting", "Going home") |
+| Code state | commit `145de9f` (v6: stall fixes, prizes, fights, gate squads) plus the safer retreats (not yet committed) |
 | Last updated | 2026-11-10 |
-| vs nautilus-v5 | **107/128 as team A, 86/128 as team B** (193/256, gem margin summed over both sides +55k; 188/256 before whole-team gates, 137/256 and +8.9k before even fights, 133/256 before prizes; mirror noise is about +-6 a side). Inflated: v5 still runs from even fights, which v6 punishes. On the 13 stall maps v6 never stands still 100+ turns (v5: 30 times) |
+| vs nautilus-v5 | **95/128 as team A, 96/128 as team B** (191/256, gem margin summed over both sides +58k; 193/256 and +55k before safer retreats, 188/256 before whole-team gates, 137/256 and +8.9k before even fights, 133/256 before prizes; mirror noise is about +-6 a side). Inflated: v5 still runs from even fights, which v6 punishes. On the 13 stall maps v6 never stands still 100+ turns (v5: 30 times) |
 | vs nautilus-v4 | **106/128 as team A, 104/128 as team B** (210/256). Goal: 100+ on each side ✅ |
-| vs CB | v6: 124/128 as team A (`replays/squad-final-v6-vs-CB`; 123 before whole-team gates, 119 before even fights); v5: 121/128 |
-| Replays | v6: `replays/squad-final-v6-vs-v5`, `replays/squad-final-v5-vs-v6` (full pool, current code), `replays/fight-final-*` (before whole-team gates), `replays/prize-final-*` (before even fights), `replays/walkhome-*` (before prizes), `replays/stallmaps-v6-vs-v5`, `replays/stallmaps-v5-vs-v6` (stall maps). v5: `replays/v5-squads-vs-v4`, `replays/v4-vs-v5-squads`, `replays/v5-squads-vs-CB` |
+| vs CB | v6: 124/128 as team A (`replays/retreat-final-v6-vs-CB`; 123 before whole-team gates, 119 before even fights); v5: 121/128 |
+| Replays | v6: `replays/retreat-final-v6-vs-v5`, `replays/retreat-final-v5-vs-v6` (full pool, current code), `replays/squad-final-*` (before safer retreats), `replays/fight-final-*` (before whole-team gates), `replays/prize-final-*` (before even fights), `replays/walkhome-*` (before prizes), `replays/stallmaps-v6-vs-v5`, `replays/stallmaps-v5-vs-v6` (stall maps). v5: `replays/v5-squads-vs-v4`, `replays/v4-vs-v5-squads`, `replays/v5-squads-vs-CB` |
 
 ## Scorecard
 
@@ -31,7 +31,7 @@ change play only where v5 stood still (about 18 of 230 platform games), so most 
 | First capture, mean round | 109 | 155 | 133 | behind |
 | Walking turns per capture | 41 | 71 | 73 | far behind |
 | Camp damage taken per 1,000 dealt | 221 | 375 | 361 | far behind |
-| Deaths to camps per 1,000 rounds (v6 vs v5 locally: 2.01, v5 1.65; v6 vs CB 1.77) | 0.77 | 2.52 | 1.85 | behind |
+| Deaths to camps per 1,000 rounds (v6 vs v5 locally: 1.34, v5 1.65; v6 vs CB 1.03) | 0.77 | 2.52 | 1.85 | behind |
 | Monster fights by 2+ champions, one capturer | 54% | 71% | 74% | ✅ (a little more than Mite) |
 | Monster captures shared | 9% | 2% | 3% | ✅ |
 | Capturer when in the fight: Marcella / VV / Vendetta / HoR / Issac / Cassi | 76 / 64 / 35 / 30 / 13 / 5% | 84 / 66 / 42 / 34 / 23 / 4% | 87 / 65 / 43 / 34 / 16 / 6% | ✅ |
@@ -82,6 +82,13 @@ change play only where v5 stood still (about 18 of 230 platform games), so most 
   tile would cancel it. Walk instead when the spawn is no more steps away than the recall takes turns (5, or 3 with
   a Home emblem): v6 starts ~50 recalls within 5 steps of its spawn over the pool, v5 ~700 (04horseshoes: 1-2 a
   game against 30-45).
+- When only an awake camp stops the recall (no enemy champion within 6 tiles), step out of its reach first (camps
+  don't chase) and recall from there next turn; before, we walked straight home, often through the camp's reach.
+  Cassi (600 health) was 79% of our Cassi & Issac deaths to camps, hit every turn on her way out. With an enemy
+  near we still walk home (stepping out of camp reach then, towards the nearest free tile, cost 15 wins and more
+  deaths to champions). Against v5 locally: deaths to camps 2.01 -> 1.34 per 1,000 rounds (CB 1.77 -> 1.03), all
+  v6 deaths 1,789 -> 1,605, Cassi & Issac deaths a game 2.06-2.16 -> 1.64-1.99 (to camps 0.66-0.81 -> 0.36-0.47;
+  Mite 1.72 and 0.15).
 - Also home to heal and shop with 90+ gold below 75% health.
 
 **Fighting** (`bot.py` fight / fight_casts / passing_casts / retreat_casts, `casting.py`)
@@ -156,8 +163,8 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
    the standing and walking go (`legs.py`, `waste.py`) before changing anything; Mite's squads form without
    costing it captures.
 2. **Squads don't cut camp damage yet.** 375 damage taken per 1,000 dealt against Mite's 221, and 2.5 deaths to
-   camps per 1,000 rounds against 0.77 (v6 now: 2.01 against v5 locally, 1.77 against CB; still above v5's 1.65,
-   since v6 stays in fights next to awake camps). Mite's ranged champions stand behind a melee one (section 7: Cassi is hit
+   camps per 1,000 rounds against 0.77 (v6 now: 1.34 against v5 locally, 1.03 against CB, after stepping out of
+   camp reach to recall, see "Going home"). Mite's ranged champions stand behind a melee one (section 7: Cassi is hit
    on 18% of elk attack turns, ours 46%); v5 has no squad roles (section 9 item 3). Melee in front, ranged at
    range 3 behind it; Cassi and Issac kept together. (The 46% is v5 before squads; not re-measured.)
    Re-measured (v6 against v5 locally / Mite's 42 distinct replays): camp damage taken per 1,000 dealt 357 / 214,
@@ -181,7 +188,8 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
 5. **Champion fights.** (Even fights are now taken, see "Fighting".) We outnumber the enemy in 42-44% of contact
    turns (Mite 62%; v6 against v5 locally 49%): numbers come from squads, not the fight rule. Half our deaths to
    champions are still without hitting back, most of them Cassi and Issac (linked deaths, the two farm apart; Mite
-   keeps them only a little closer, median 8 tiles against our 12). Dashes are almost never used on champions (0-8% against 16-25%) and VV's reset only
+   keeps them only a little closer, median 8 tiles against our 12). Locally v6's pair now dies to champions about
+   as often as Mite's (1.29-1.52 a game against 1.56), and collects and banks a little more than Mite's. Dashes are almost never used on champions (0-8% against 16-25%) and VV's reset only
    on 9% (28%). Section 9 item 7 is only partly done.
 6. **Bank before contested areas** (section 9 item 8): measured after the even-fights change and no longer a gap,
    so not built. Against v5 locally (both sides) 21-22% of v6's deaths to champions carry 15+ gems (Mite 23% in

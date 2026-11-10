@@ -166,6 +166,9 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - v6 sends the whole team at an altar gate no party can clear and waits for the squad before going in:
     `squad-final-v6-vs-v5` + `squad-final-v5-vs-v6` 107 + 86 = 193/256 against v5, `squad-final-v6-vs-CB` 124/128;
     deaths to camps 2.26 -> 2.01 per 1,000 rounds (01boss-battle 110 -> 50)
+  - v6 steps out of awake camps' reach before recalling when no enemy is near: `retreat-final-v6-vs-v5` +
+    `retreat-final-v5-vs-v6` 95 + 96 = 191/256 (gem margin +58k), `retreat-final-v6-vs-CB` 124/128; deaths to camps
+    2.01 -> 1.34 per 1,000 rounds (CB 1.03); Cassi & Issac deaths to camps 0.66-0.81 -> 0.36-0.47 a game
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.

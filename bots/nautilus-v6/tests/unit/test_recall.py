@@ -184,3 +184,39 @@ def test_no_shopping_trip_while_capturing() -> None:
     world.act_as(world.me_champion())
     b.take_turn()
     assert world.recalls() == []
+
+
+def awake_wolf_towards_home(world: World) -> None:
+    """An awake wolf (range 3) at (6, 5), between us at (8, 5) and our spawn: it reaches x 3-9."""
+    world.vision_radius = 8
+    group = world.add_camp_group([(6, 5)], hp=1350, kind=CampType.WOLF)
+    for camp in group._camps:
+        camp.awake = True
+
+
+def test_only_a_camp_in_the_way_steps_out_of_its_reach_then_recalls() -> None:
+    """Walking straight home would cross the wolf's reach (Cassi died that way); camps don't chase, so one step
+    out of reach and the recall is safe."""
+    world = hurt_world(20)
+    awake_wolf_towards_home(world)
+    me = world.me_champion()
+    b = Bot()
+    for _ in range(2):  # two steps from 2 tiles away to 4, away from the wolf
+        b.take_turn()
+        world.round += 1
+        world.act_as(me)
+    assert me.pos.chebyshev_distance(Vec2(6, 5)) == 4  # just out of reach
+    assert world.recalls() == []
+    b.take_turn()
+    assert world.recalls() == [0]
+
+
+def test_with_an_enemy_near_walks_home_rather_than_out_of_camp_reach() -> None:
+    """The nearest tile out of the camp's reach may be towards the enemy, and the enemy would cancel the recall."""
+    world = hurt_world(20)
+    awake_wolf_towards_home(world)
+    world.add_enemy((11, 5), hp=500)
+    me = world.me_champion()
+    Bot().take_turn()
+    assert me.pos.x == 7  # towards our spawn
+    assert world.recalls() == []

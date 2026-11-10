@@ -898,14 +898,44 @@ class Bot:
         if health >= max_health * RECALL_HEALTH_FRACTION and not self.going_home:
             return False
 
-        if not self.short_walk_home(me) and is_safe_to_recall():
+        walk_home: bool = self.short_walk_home(me)
+        if not walk_home and is_safe_to_recall():
             me.recall()
+            return True
+
+        # Only an awake camp stops the recall: get out of its reach first (camps don't chase) and recall next turn.
+        # Walking straight home led through camp reach: Cassi (600 health) was 79% of our Cassi & Issac deaths to
+        # camps, mostly hit every turn on her way out; Mite's pair dies to camps 0.15 times a game, ours 0.7.
+        # With an enemy near we walk home instead: the nearest tile out of reach may be towards it, and it would
+        # cancel the recall anyway.
+        if not walk_home and not self.enemy_near(me) and self.step_out_of_camp_reach(me):
+            attack_first_in_range(get_visible_enemies())
             return True
 
         # Threatened, or home is as close on foot: walk (dash first if we can); melee can still swing on the way.
         move_towards_closest(spawn.copy(), caster=self.kit())
         attack_first_in_range(get_visible_enemies())
         return True
+
+    @staticmethod
+    def enemy_near(me: Champion) -> bool:
+        """A visible enemy champion within REACH_RADIUS (it can reach us this turn or next)."""
+        position: Vec2 = me.position()
+        return any(distance(position, tile) <= REACH_RADIUS for _, tile in located(get_visible_enemies()))
+
+    def step_out_of_camp_reach(self, me: Champion) -> bool:
+        """Step (or dash) towards the nearest tile no awake camp can reach, if one can reach us now. Returns True if
+        we moved."""
+        position: Vec2 = me.position()
+        awake: Bitboard = cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)
+        if awake.is_empty():
+            return False
+        reach: Bitboard = cambc.Bitboard()
+        for tiles, _ in Bot.camp_threats(awake):
+            reach |= tiles
+        if not reach.is_set(position):
+            return False
+        return move_towards_closest(tiles_around(position, THREAT_RADIUS + 1) & ~reach, caster=self.kit())
 
     @staticmethod
     def short_walk_home(me: Champion) -> bool:

@@ -199,7 +199,7 @@ def test_close_target_is_walked() -> None:
     assert 1 not in slots_cast(world)
 
 
-def test_hurt_champion_dashes_away_from_danger_towards_spawn() -> None:
+def test_hurt_champion_steps_out_of_camp_reach_then_recalls() -> None:
     world = World.from_ascii("""
         S . . . . . . . . . . .
         S . . . . . . . . . . .
@@ -209,6 +209,25 @@ def test_hurt_champion_dashes_away_from_danger_towards_spawn() -> None:
     group = world.add_camp_group([(10, 1)], hp=500, kind=C.WOLF)
     for camp in group._camps:
         camp.awake = True
+    b = Bot()
+    b.take_turn()
+    # One step takes us out of the wolf's reach (camps don't chase): no dash needed, and we recall from there.
+    assert me.pos.chebyshev_distance(Vec2(10, 1)) == 4
+    world.round += 1
+    world.act_as(me)
+    b.take_turn()
+    assert me.is_recalling()
+
+
+def test_hurt_champion_dashes_towards_spawn_when_out_of_camp_reach_but_threatened() -> None:
+    """With no camp in reach, an enemy that blocks the recall still sends us home on foot, dash first."""
+    world = World.from_ascii("""
+        S . . . . . . . . . . .
+        S . . . . . . . . . . .
+        S . . . . . . . . . . .
+    """, vision_radius=8)
+    me = world.act_as(world.add_ally((7, 1), hp=100, max_hp=1000, kind=T.VESPER_VALE, kit=True))
+    world.add_enemy((11, 1), hp=900)
     Bot().take_turn()
     assert slots_cast(world) == [1]
     assert me.pos.x == 4  # dashed two, walked one
