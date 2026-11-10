@@ -40,6 +40,19 @@ def teleport_tiles() -> Bitboard:
     return current_world().teleports.copy()
 
 
+def altar_lock_tiles(team: int | None = None) -> Bitboard:
+    """Visible altar locks (teams are relative to the acting champion: ALLY is ours)."""
+    world = current_world()
+    vis = world.visible_tiles()
+    mine = world.me_champion().team_value
+    relative = {altar: (0 if lock[0] == mine else 1) for altar, lock in world.altar_locks.items()}
+    return Bitboard.from_positions(a for a, t in relative.items() if vis.is_set(a) and (team is None or t == team))
+
+
+def has_altar_lock(position: Vec2) -> bool:
+    return altar_lock_tiles().is_set(position)
+
+
 def has_champion(position: Vec2) -> bool:
     return champion_tiles().is_set(position)
 

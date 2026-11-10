@@ -1,6 +1,7 @@
 # Cambridge Battlecode – Magic Water
 
-Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus`**.
+Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus-v5`**.
+`bots/nautilus-v4` is the previous version, kept unchanged as the opponent to beat (goal: 100+ of 128 maps).
 
 ## Game rules (always loaded)
 
@@ -17,9 +18,9 @@ Read the relevant sections to guide you in what the overall goal of the strategy
 
 ## Layout
 
-- `bots/nautilus/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
+- `bots/nautilus-v5/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
   catches every exception and prints `bot error: ...`), `bot.py` holds the gameplay logic, plus `draft.py` and `randomness.py`.
-- `bots/nautilus/tests/`: host-side tests (unit / property / integration / contract). They run against a
+- `bots/nautilus-v5/tests/`: host-side tests (unit / property / integration / contract). They run against a
   **fake `cambc`** in `tests/fakes/cambc`, not the real engine.
 - `bots/CB`, `bots/first-bot`: older/reference bots, used as opponents. Not linted.
 - `maps/`: map pool (`*.map26a`). `replays/`: match output (git-ignored).
@@ -30,8 +31,8 @@ Read the relevant sections to guide you in what the overall goal of the strategy
 The `cambc` CLI lives in the venv (it's not on PATH): `.venv/bin/cambc`. Run from the repo root.
 
 ```bash
-.venv/bin/cambc run nautilus CB --map 00expanse            # full match, replay goes to replays/
-.venv/bin/cambc run nautilus CB --map 00expanse --rounds 300 --release   # platform-like build
+.venv/bin/cambc run nautilus-v5 CB --map 00expanse         # full match, replay goes to replays/
+.venv/bin/cambc run nautilus-v5 CB --map 00expanse --rounds 300 --release   # platform-like build
 .venv/bin/cambc view                                        # open the most recent replay
 .venv/bin/cambc bundle / submit                             # package / upload a bot
 ```
@@ -62,7 +63,7 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
 
 ## Match tools and reference runs
 
-- `scripts/run_matches.py`: plays nautilus vs CB on maps; saves `<map>.json`, `.repl26a`, `results.csv` (map, rounds,
+- `scripts/run_matches.py`: plays `--bot` vs `--opponent` on maps (pass both: the defaults name the old `nautilus`); saves `<map>.json`, `.repl26a`, `results.csv` (map, rounds,
   winner, gems, `bot_errors`) and `batch.log`. Options: `--maps a b`, `--jobs` (default 8), `--out replays/<name>`,
   `--bot`, `--opponent`, `--rounds`. It runs everything through one `cambc run-batch` call with a compiled-bot cache
   (`CAMBC_WASMTIME_CACHE`, default `.cambc/wasmtime-cache`): the full pool takes about 1 minute. A match's cost is
@@ -70,6 +71,10 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   race on `bots/<name>/.cambc/build/bot.wasm` ("expected at least one module field"). Our bot is always team A.
 - `replays/analysis-tools/` (git-ignored):
   - `fuel_compare.py BEFORE_DIR AFTER_DIR`: wins, gems, bot errors, out-of-fuel turns, maps that flipped.
+  - `replay_actions.py turns|items|dump ...`: reads the action log inside `.repl26a` replays (every move, attack,
+    cast, purchase, tribute, consumable use, per champion and round). `turns DIR TEAM` gives the share of turns
+    spent walking, attacking, capturing, idle...; `items` counts consumables; `dump X.repl26a FROM TO` lists
+    actions. The format is described at the top of the file.
   - `compare.py <tools dir> <repo root>`: nautilus vs Mite metrics on 00anvil, 00interlock, 00quarry, 00gem-fields,
     00dunes (reads `replays/nautilus-vs-CB-mite-maps/`, `mite_files.json` and map layouts in `dump/`).
 - Reference runs in `replays/` (all vs CB):
@@ -87,6 +92,10 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - `pool-after-fuel-guards`: camps read by tile (`camps_on`), optional casts skipped when fuel is low, rescoring split
     over two turns by measured cost, no full-map fields for wards; 115/128 (wins move 115-117 between near-identical
     variants), 3.5 out-of-fuel turns per game (1,189 -> 445 in all; after the first turn 997 -> 276)
+  - v5 against v4 (mirror matches are noisy, about +-6 wins per 128, so play both sides: `--bot nautilus-v5
+    --opponent nautilus-v4` and the reverse): `v5-base-vs-v4` (v5 as committed in db1b485) 61/128 as A, 124/256
+    both sides; `v5-final-vs-v4` + `v4-vs-v5-final` (altar locks, banking next to awake camps, fewer idle turns)
+    76/128 as A, 158/256 both sides; `v5-teleports-vs-v4` (teleport hops switched on) 67/128 as A, 140/256
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.
@@ -130,4 +139,14 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   walk, and raises "Destination is unreachable within movement range" for an illegal tile. A spell with
   `exclusive_with_movement` ends the walk for the turn (attacking is still allowed). An attack reset gives the attack
   back. `valid_tiles()` raises ValueError for an attack reset (no casting range). Replay summaries don't log casts;
-  infer them from per-round `monsterDamageDone` / `shieldingDone` jumps in `championTimelines`.
+  infer them from per-round `monsterDamageDone` / `shieldingDone` jumps in `championTimelines`, or read them from
+  the replay's action log (`replay_actions.py`).
+- Altar locks: `submit_gems` at an altar with an enemy lock is a basic attack on the lock and raises "Altar is
+  locked and champion cannot attack it" when our attack is used up (a hit earlier in the turn, or a ranged
+  champion that walked). Five hits remove it; `vision.altar_lock_tiles(Team.ENEMY)` shows it. Placing a lock:
+  `me.consumables()[int(ConsumableType.ALTAR_LOCK)].use(altar)`, within 2 tiles.
+- Teleport crystals: `.use(tile)` within 3 tiles works through walls with no vision of the landing tile; then
+  `is_teleporting()` for three turns, when every action raises. A draft bot can't call `camp.position()`.
+- Camps only reach their own attack range (`camp.attack_range()`: wolf 3, elk 4, golem 4, monolith 5). An awake
+  camp near an altar is no reason to wait if an altar tile is out of its reach (04horseshoes).
+- Mirror matches between near-equal bots snowball: the same map can end 1000-300 either way.

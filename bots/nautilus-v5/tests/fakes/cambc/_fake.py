@@ -23,7 +23,7 @@ from array import array
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any, Union
+from typing import Any, ClassVar, Union
 
 UNREACHED = 65535  # [measured] DistanceField value for unvisited tiles and walls
 SHARED_MEMORY_SIZE = 8  # [measured]
@@ -498,6 +498,35 @@ for _i, _n in enumerate(_ITEM_NAMES):
     setattr(ItemType, _n, ItemType(_i))
 
 
+class ConsumableType(int):
+    """Consumable ids. [measured in replays] the engine's purchase records use 0 for the crystal, 2 for the lock."""
+
+    COUNT = 3
+    TP_CRYSTAL: ClassVar[ConsumableType]
+    ALTAR_LOCK: ClassVar[ConsumableType]
+
+    def __repr__(self) -> str:
+        return f"ConsumableType.{self.name}"
+
+    @property
+    def name(self) -> str:
+        return {0: "TP_CRYSTAL", 2: "ALTAR_LOCK"}.get(int(self), "UNKNOWN")
+
+    def cost(self) -> int:
+        return 10  # GameRules: every consumable costs 10 gold
+
+    def carry_limit(self) -> int:
+        return 1
+
+
+ConsumableType.TP_CRYSTAL = ConsumableType(0)
+ConsumableType.ALTAR_LOCK = ConsumableType(2)
+ALTAR_LOCK_HITS = 5  # GameRules: five basic attacks remove a lock
+ALTAR_LOCK_RANGE = 2
+TELEPORT_RANGE = 3
+TELEPORT_TURNS = 3
+
+
 # --------------------------------------------------------------------------- shared memory
 
 
@@ -844,6 +873,53 @@ class Ability:
         return True
 
 
+class Consumable:
+    """One consumable slot of a champion (``me.consumables()[int(kind)]``)."""
+
+    def __init__(self, owner: Champion, kind: ConsumableType) -> None:
+        self._owner = owner
+        self._kind = kind
+
+    def kind(self) -> ConsumableType:
+        return self._kind
+
+    def count(self) -> int:
+        self._owner._require_visible()
+        return self._owner.consumable_counts.get(int(self._kind), 0)
+
+    def use(self, destination: Vec2 | None = None) -> bool:
+        owner, world = self._owner, self._owner._world
+        owner._require_self()
+        if self.count() < 1:
+            raise Error(61, "Consumable is not owned.")
+        if owner.submitting or owner.recalling or owner.stunned or not owner.alive or owner.teleporting:
+            raise Error(33, "Champion cannot act.")
+        if destination is None:
+            raise Error(5, "A destination is required.")
+        if self._kind == ConsumableType.ALTAR_LOCK:
+            if not world.altars.is_set(destination):
+                raise Error(118, "Not an altar.")
+            if owner.pos.chebyshev_distance(destination) > ALTAR_LOCK_RANGE:
+                raise Error(119, "Altar is out of range.")
+            if destination in world.altar_locks:
+                raise Error(120, "Altar is already locked.")
+            world.altar_locks[destination] = [owner.team_value, ALTAR_LOCK_HITS]
+            for champion in world.champions:  # a new lock cancels the tributes under way at that altar
+                if champion.submitting and champion.pos.chebyshev_distance(destination) <= 1:
+                    champion.submitting = False
+            world.actions.append(("lock", owner.id, destination))
+        else:
+            if owner.pos.chebyshev_distance(destination) > TELEPORT_RANGE:
+                raise Error(82, "Teleport out of range.")
+            if not world.in_bounds(destination) or world.blocked_for_me().is_set(destination):
+                raise Error(82, "Invalid teleport destination.")
+            owner.teleporting = True
+            world.teleports.set(destination)
+            world.actions.append(("teleport", owner.id, destination))
+        owner.consumable_counts[int(self._kind)] -= 1
+        return True
+
+
 class Champion(Unit):
     def __init__(self, world: World, cid: int, team: int, pos: Vec2, **kw: object) -> None:
         self._world = world
@@ -866,6 +942,12 @@ class Champion(Unit):
         self.ward_cd = int(kw.pop("ward_cooldown", 0))  # type: ignore[arg-type]
         self.wards: list[Vec2] = []
         self.items: dict[int, int] = {}
+        self.consumable_counts: dict[int, int] = {}
+        if kw.pop("lock", False):
+            self.consumable_counts[int(ConsumableType.ALTAR_LOCK)] = 1
+        if kw.pop("crystal", False):
+            self.consumable_counts[int(ConsumableType.TP_CRYSTAL)] = 1
+        self.teleporting = bool(kw.pop("teleporting", False))
         # Abilities are opt-in (``kit=True``) so tests that predate casting keep their exact moves.
         self.kit = bool(kw.pop("kit", False))
         self.cooldowns = list(kw.pop("cooldowns", [0, 0]))  # type: ignore[call-overload]
@@ -967,8 +1049,14 @@ class Champion(Unit):
     def is_recalling(self) -> bool:
         return self.recalling
 
+    def is_teleporting(self) -> bool:
+        return self.teleporting
+
+    def consumables(self) -> tuple[Consumable, ...]:
+        return tuple(Consumable(self, ConsumableType(kind)) for kind in range(ConsumableType.COUNT))
+
     def gem_count(self) -> int:
-        self._require_self()
+        self._require_visible()  # [API] needs the champion in vision, not to be us
         return self.gems
 
     def gold_count(self) -> int:
@@ -1056,6 +1144,17 @@ class Champion(Unit):
             raise Error(47, "Not an altar.")
         if self.pos.chebyshev_distance(altar) > 1:
             raise Error(48, "Altar is out of range.")
+        lock = world.altar_locks.get(altar)
+        if lock is not None and lock[0] != self.team_value:
+            # [measured, lost match 01a1c28a] a tribute at an enemy-locked altar is a basic attack on the lock.
+            if not self.can_attack():
+                raise Error(125, "Altar is locked and champion cannot attack it.")
+            self.attacked = True
+            lock[1] -= 1
+            if lock[1] <= 0:
+                del world.altar_locks[altar]
+            world.actions.append(("lock_hit", self.id, altar))
+            return
         world.actions.append(("submit", self.id, altar))
         self.submitting = True
 
@@ -1073,17 +1172,24 @@ class Champion(Unit):
         self._world.actions.append(("recall", self.id))
         self.recalling = True
 
-    def can_buy(self, item: ItemType, count: int = 1) -> bool:
+    def can_buy(self, item: Union[ItemType, ConsumableType], count: int = 1) -> bool:
         self._require_self()
+        on_spawn = self._world.spawns[Team.ALLY].is_set(self.pos) or not self.alive
+        if isinstance(item, ConsumableType):
+            held = self.consumable_counts.get(int(item), 0)
+            return count == 1 and on_spawn and self.gold >= item.cost() and held < item.carry_limit()
         if int(item) not in ITEM_COSTS:
             return False  # emblems only come from combining shards
-        on_spawn = self._world.spawns[Team.ALLY].is_set(self.pos) or not self.alive
         return count > 0 and on_spawn and self.gold >= item.cost() * count
 
-    def buy(self, item: ItemType, count: int = 1) -> None:
+    def buy(self, item: Union[ItemType, ConsumableType], count: int = 1) -> None:
         if not self.can_buy(item, count):
             raise Error(52, "Cannot buy item.")
         self.gold -= item.cost() * count
+        if isinstance(item, ConsumableType):
+            self.consumable_counts[int(item)] = self.consumable_counts.get(int(item), 0) + 1
+            self._world.actions.append(("buy_consumable", self.id, int(item)))
+            return
         shards = self.items.get(int(item), 0) + count
         # GameRules: matching shards combine into the emblem automatically.
         emblems, shards = divmod(shards, combine_count(int(item)))
@@ -1091,6 +1197,12 @@ class Champion(Unit):
         if emblems:
             self.items[int(item) + 1] = self.items.get(int(item) + 1, 0) + emblems
         self._world.actions.append(("buy", self.id, int(item), count))
+
+
+CAMP_COMBAT: dict[int, tuple[float, int]] = {
+    CampType.WOLF: (20.0, 3), CampType.ELK: (60.0, 4), CampType.GOLEM: (120.0, 4),
+    CampType.MONOLITH: (200.0, 5), CampType.GEM_CLUSTER: (0.0, 0), CampType.GOLD_CLUSTER: (0.0, 0),
+}
 
 
 class Camp(Unit):
@@ -1103,8 +1215,8 @@ class Camp(Unit):
         self.pos = pos
         self.spawn = pos
         self.hp = self.max_hp = float(hp)
-        self.strength_value = 5.0
-        self.range_value = 1
+        # GameRules camp table: strength and attack range by type.
+        self.strength_value, self.range_value = CAMP_COMBAT.get(self.kind_value, (20.0, 3))
         self.alive = True
         self.awake = False  # test knob: camps wake when hit
         self.group = group
@@ -1250,6 +1362,7 @@ class World:
         self.bushes = Bitboard()
         self.altars = Bitboard()
         self.teleports = Bitboard()
+        self.altar_locks: dict[Vec2, list[int]] = {}  # altar -> [owning team, hits left]
         self.spawns = [Bitboard(), Bitboard()]
         self.champions: list[Champion] = []
         self.groups: list[CampGroup] = []
@@ -1416,6 +1529,12 @@ class World:
 
     def ward_placements(self) -> list[tuple[int, Vec2]]:
         return [(a[1], a[2]) for a in self.actions if a[0] == "ward"]
+
+    def lock_hits(self) -> list[tuple[int, Vec2]]:
+        return [(a[1], a[2]) for a in self.actions if a[0] == "lock_hit"]
+
+    def locks_placed(self) -> list[tuple[int, Vec2]]:
+        return [(a[1], a[2]) for a in self.actions if a[0] == "lock"]
 
     def recalls(self) -> list[int]:
         return [a[1] for a in self.actions if a[0] == "recall"]

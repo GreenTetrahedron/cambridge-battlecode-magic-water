@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Optional
 
 import cambc
 import casting
+import consumables
 import farming
 import map_plan
 import shopping
@@ -33,6 +34,9 @@ NEAR_ALTAR_RANGE: int = 8              # "close" for NEAR_ALTAR_THRESHOLD
 MID_BAG_THRESHOLD: int = 25            # carrying this many and a home-side altar within MID_BAG_RANGE: bank
 MID_BAG_RANGE: int = 20                # (Mite banks 17-25 gems even 9-25 tiles from the altar)
 BANK_UNDER_FIRE_HEALTH: float = 0.6    # banking with at least this share of health: don't back off from enemies
+WAIT_BANK_GEMS: int = 8                # waiting for our camp to respawn with this many: bank if the trip fits the wait
+WAIT_BANK_SLACK: int = 2               # ...with this many turns to spare
+UNKNOWN_CAMP_RANGE: int = 5            # a camp whose range we can't read reaches this far (Monolith, the longest)
 
 RESCORE_ROUNDS: int = 25        # re-check our farming target this often
 SWITCH_FACTOR: float = 1.5      # only switch target for a group this much better (no flip-flopping)
@@ -42,6 +46,7 @@ BLOCKED_RESPAWN_GUESS: int = 10 # a respawn held up by someone standing on it: a
 
 RECALL_HEALTH_FRACTION: float = 0.45  # below this share of max health: go home and heal (section 6)
 RECALL_GOLD: int = 100                # nothing to farm and this much gold: go home and shop (section 10)
+IDLE_TURNS: int = 3                   # this many turns in a row with nothing to farm: bank the bag, shop for a shard
 THREAT_RADIUS: int = 5                # awake camps this close can hit us (Monolith range is 5)
 SHOP_MIN_GOLD: int = 30               # a shard costs 30: don't look at the shop with less
 
@@ -89,13 +94,16 @@ def blocked_tiles() -> Bitboard:
 
 
 def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
-                         caster: Optional[casting.Caster] = None, dash_far: int = 0) -> bool:
+                         caster: Optional[casting.Caster] = None, dash_far: int = 0,
+                         hop: Optional[Callable[[Vec2], bool]] = None) -> bool:
     """Take one step towards the nearest set tile in ``goals``.
 
     ``avoid``: extra tiles treated as walls (e.g. camp spawn tiles waiting to respawn, which we
     must not step on). Our own tile is never avoided, so we can always step off it.
     ``caster``: with a dash ready and the goals further than ``dash_far``, dash along the same walk field
     first (two free tiles: a dash doesn't use the walk), then step.
+    ``hop``: called with a tile in teleport reach that is much closer to the goals than we are, when there is one
+    (see hop_spot); it returns True if a teleport there has started, and that is our move.
     Returns True if we actually moved. ``goals`` is masked in place.
     """
     me: Champion = cambc.me()
@@ -117,14 +125,23 @@ def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
     dashing: bool = (caster is not None and caster.has(casting.DASH) is not None
                      and (goals & tiles_around(origin, dash_far)).is_empty()
                      and cambc.fuel_remaining() >= OPTIONAL_FUEL)
+    # A hop only pays across terrain: look for one only with a wall or hole in a crystal's reach.
+    hopping: bool = (hop is not None and cambc.fuel_remaining() >= OPTIONAL_FUEL
+                     and not (static_blocked_tiles() & tiles_around(origin, consumables.HOP_RANGE)).is_empty())
     # The SDK's move_towards knows nothing about ``avoid``, so only shortcut without it.
-    if not dashing and avoid is None and goals.count() == 1 and not blocked.is_set(goals.positions()[0]):
+    if (not dashing and not hopping and avoid is None and goals.count() == 1
+            and not blocked.is_set(goals.positions()[0])):
         return try_move(lambda: me.move_towards(goals.positions()[0]))
 
     # Expand from the goals until our current tile is reached.
     # compute_to(walls, roots, destinations, visited)
     field: cambc.DistanceField = cambc.DistanceField()
     field.compute_to(blocked & ~goals, goals, tiles_around(origin, 0), cambc.Bitboard())
+
+    if hopping and hop is not None:
+        spot: Optional[Vec2] = hop_spot(field, origin, blocked)
+        if spot is not None and hop(spot):
+            return True
 
     dashed: bool = False
     if dashing and caster is not None:
@@ -139,6 +156,28 @@ def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
     reachable: Bitboard = blocked.reachable_tiles(origin, me.base_stats().base_move_speed)
     step: Vec2 = min([origin, *reachable.positions()], key=field.get)
     return (step != origin and try_move(lambda: me.move_absolute(step))) or dashed
+
+
+def hop_spot(field: cambc.DistanceField, origin: Vec2, blocked: Bitboard) -> Optional[Vec2]:
+    """The free tile within a teleport crystal's reach that is closest to the goals of ``field`` (a walk field
+    towards them), if it is at least HOP_MIN_WALK steps closer than we are; else None.
+
+    The search behind ``field`` runs from the goals and stops when it reaches us, so every tile closer than us has
+    its distance. If it never reached us there is no walk to compare with (on 01boss-battle camps wall the altar
+    in, and hopping "closer" 36 times a game got nobody anywhere): no hop.
+    """
+    here: int = field.get(origin)
+    if here < consumables.HOP_MIN_WALK or here >= farming.UNREACHED:
+        return None
+    steps = field.export_linear_buffer()
+    width: int = game_map.width()
+    best: Optional[Vec2] = None
+    least: int = here - consumables.HOP_MIN_WALK
+    for tile in (tiles_around(origin, consumables.HOP_RANGE) & ~blocked).positions():
+        left: int = steps[tile.y * width + tile.x]
+        if left <= least and (best is None or left < least):
+            best, least = tile, left
+    return best
 
 
 def dash_along(field: cambc.DistanceField, origin: Vec2, blocked: Bitboard, caster: casting.Caster) -> bool:
@@ -389,6 +428,10 @@ class Bot:
     group_mix: list[tuple]              # per group: its camp types as sorted ints (groups alike share dangers)
     walks: list[int]                    # walking distance to each group at the last scoring
     walks_round: int                    # round ``walks`` was measured (-1: never)
+    walks_from: Optional[Vec2]          # tile ``walks`` was measured from (still exact while we stand on it)
+    no_target_turns: int                # turns in a row farm_camps had no target (see take_turn's last step)
+    crystal: bool                       # we carry a teleport crystal (bought on spawn, used by hop)
+    hops_pay: bool                      # crystals pay off on this map (consumables.hops_pay, read until set)
     scoring_next: bool                  # no target: the walks are measured, the scoring waits for next turn's fuel
     walk_cost: int                      # fuel our last measure_walks took (0: not measured yet)
     spawn_health: Optional[float]       # our health last turn if we were on our spawn then (see retreat)
@@ -431,6 +474,10 @@ class Bot:
         self.group_kinds = []
         self.walks = []
         self.walks_round = -1
+        self.walks_from = None
+        self.no_target_turns = 0
+        self.crystal = False
+        self.hops_pay = False
         self.scoring_next = False
         self.walk_cost = 0
         self.spawn_health = None
@@ -502,6 +549,10 @@ class Bot:
             self.retreating = True
             return
 
+        # Teleport channel (three turns, can't be cancelled): every action would raise "Champion is teleporting".
+        if me.is_teleporting():
+            return
+
         # Stunned: every action would raise "Champion cannot act".
         if me.buffs().has_stun():
             return
@@ -513,6 +564,8 @@ class Bot:
         enemies: list[Champion] = get_visible_enemies()
         if enemies and caster.has(casting.CC) is not None:
             caster.interrupt(me, located(enemies))
+        if enemies:
+            self.lock_altar(me, enemies)
 
         # On our spawn with enemies camping it: hit back, and only go out together.
         if game_map.spawn_region(Team.ALLY).is_set(me.position()) and self.defend_spawn():
@@ -545,11 +598,80 @@ class Bot:
         if self.farm_camps():
             return
 
-        # Nothing to farm: go home and turn our gold into items.
-        if (me.gold_count() >= RECALL_GOLD and not game_map.spawn_region(Team.ALLY).is_set(me.position())
-                and is_safe_to_recall()):
+        # Nothing to farm. For a few turns in a row (one turn can be a rescore waiting for fuel): bank what we
+        # carry rather than stand around with it.
+        idle: bool = self.no_target_turns >= IDLE_TURNS
+        if idle and self.focused_altar is None and me.gem_count() > 0:
+            self.focused_altar = nearest_altar(self.home_altars())
+            if self.deposit():
+                return
+        # Go home and turn our gold into items (when idle, one shard is reason enough).
+        if (me.gold_count() >= (SHOP_MIN_GOLD if idle else RECALL_GOLD)
+                and not game_map.spawn_region(Team.ALLY).is_set(me.position()) and is_safe_to_recall()):
             me.recall()
             self.retreating = True
+
+    def hopper(self) -> Optional[Callable[[Vec2], bool]]:
+        """What a walk does with a teleport hop it finds (see move_towards_closest), or None not to look for one.
+
+        With a crystal: use it. Without one, until the map is known to have hops: tell the team, so everyone buys
+        a crystal on the next spawn visit. On most maps no hop is ever found and nobody spends gold on one.
+        """
+        if not consumables.HOPS_ENABLED:
+            return None
+        if self.crystal:
+            return self.hop
+        if not self.hops_pay:
+            self.hops_pay = consumables.hops_pay()
+            if not self.hops_pay:
+                return self.note_hop
+        return None
+
+    def hop(self, tile: Vec2) -> bool:
+        """Teleport to ``tile`` with our crystal. Returns True if the channel started.
+
+        The channel is three turns standing still and can't be cancelled; a stun ends it. So not with an enemy
+        in sight or an awake camp in reach.
+        """
+        me: Champion = cambc.me()
+        if get_visible_enemies():
+            return False
+        if not (cambc.vision.awake_camp_tiles() & tiles_around(me.position(), THREAT_RADIUS)).is_empty():
+            return False
+        started: bool = False
+        with contextlib.suppress(cambc.Error):  # e.g. a landing tile the engine knows is taken
+            started = me.consumables()[int(consumables.CRYSTAL)].use(tile)
+        if started:
+            self.crystal = False
+        return started
+
+    def note_hop(self, tile: Vec2) -> bool:  # noqa: ARG002 - same call shape as hop
+        """No crystal: remember, for the whole team, that one would have paid here."""
+        consumables.note_hop()
+        self.hops_pay = True
+        return False
+
+    def lock_altar(self, me: Champion, enemies: list[Champion]) -> bool:
+        """Place our altar lock when an enemy at an altar in reach is about to win the game (see consumables.py:
+        Mite carries a lock from mid-game and places it only then). A new lock also cancels tributes under way.
+        Returns True if we placed it."""
+        score: int = cambc.global_submitted_gems(Team.ENEMY)
+        if score < consumables.LOCK_WATCH_SCORE:
+            return False
+        altars: Bitboard = game_map.altars() & tiles_around(me.position(), consumables.LOCK_RANGE)
+        if altars.is_empty() or consumables.carried(me, consumables.LOCK) < 1:
+            return False
+        altars &= ~cambc.vision.altar_lock_tiles()  # one lock per altar, whoever placed it
+        seen: list[tuple[Champion, Vec2]] = located(enemies)
+        for altar in altars.positions():
+            for enemy, tile in seen:
+                if distance(tile, altar) > consumables.LOCK_ENEMY_RANGE:
+                    continue
+                with contextlib.suppress(cambc.Error):  # enemy out of sight by now, or the engine refuses the lock
+                    if (consumables.must_lock(score, enemy.gem_count())
+                            and me.consumables()[int(consumables.LOCK)].use(altar)):
+                        return True
+        return False
 
     def abandon_tribute(self) -> bool:
         """Cancel our tribute when we are low and awake camps are hitting us (02guardians: the altar sits among
@@ -612,11 +734,29 @@ class Bot:
         return True
 
     def buy_items(self) -> None:
-        """Spend our gold on the next shards in our build (on spawn or while dead)."""
+        """Spend our gold on the next shards in our build (on spawn or while dead); the change buys an altar lock
+        once the opponent is far enough along (see consumables.py)."""
         me: Champion = cambc.me()
         gold: int = me.gold_count()
-        if gold < SHOP_MIN_GOLD:
-            return
+        # A teleport crystal first (like Mite), on maps where a champion has found a hop worth one.
+        crystal = consumables.CRYSTAL
+        if consumables.HOPS_ENABLED and gold >= crystal.cost() and (self.hops_pay or consumables.hops_pay()):
+            self.hops_pay = True
+            self.crystal = consumables.carried(me, crystal) > 0
+            if not self.crystal and me.can_buy(crystal):
+                me.buy(crystal)
+                self.crystal = True
+                gold = me.gold_count()
+        if gold >= SHOP_MIN_GOLD:
+            self.buy_shards(me, gold)
+            gold = me.gold_count()
+        lock = consumables.LOCK
+        if (consumables.wants_lock(gold, cambc.global_submitted_gems(Team.ENEMY), lock.cost())
+                and consumables.carried(me, lock) < 1 and me.can_buy(lock)):
+            me.buy(lock)
+
+    def buy_shards(self, me: Champion, gold: int) -> None:
+        """The shard purchases this visit (shopping.py)."""
         if self.shop_order is None:
             plan: Optional[map_plan.MapPlan] = map_plan.load()
             kind = me.champion_name()
@@ -764,7 +904,8 @@ class Bot:
         Prefer a bush in reach (bushes hide enemies), closest to the camp we farm; else the tile closest to it.
         """
         me: Champion = cambc.me()
-        if not me.is_alive() or me.is_recalling() or me.is_submitting_gems() or me.ward_cooldown() > 0:
+        if (not me.is_alive() or me.is_recalling() or me.is_submitting_gems() or me.is_teleporting()
+                or me.ward_cooldown() > 0):
             self.ward_ready_since = None
             return
         now: int = cambc.round_number()
@@ -879,10 +1020,16 @@ class Bot:
         # Standing on a capturable spawn tile = capturing its reward (needs 5 quiet rounds).
         if capturing.is_set(position):
             self.stuck_turns = 0
+            # We stand here until the reward comes: measure the walks for the next target now, so the turn the
+            # capture ends only has the scoring left to pay for (it used to cost a turn standing still).
+            if self.walks_from != position and self.walks_round >= 0 and self.has_fuel(self.walk_cost):
+                self.measure_walks(now)
             return True
 
         if target is None:
+            self.no_target_turns += 1
             return self.scoring_next  # picking a target next turn: hold still rather than recall
+        self.no_target_turns = 0
 
         # Casts first (a dash or a spell changes what we can hit), then hit our own group's camps, plus any
         # awake camp that is already hitting us. Sleeping camps of other groups are left alone: hitting one
@@ -891,7 +1038,7 @@ class Bot:
         acted = self.hit(self.camps_to_hit(target)) or acted
         # Walking to a far target: dash along the way (Heart of Ruin keeps its dash for the opener when close).
         far: int = casting.OPENER_KEEP if self.kit().landing_dash else casting.TRAVEL_DASH_MIN
-        if move_towards_closest(goals.copy(), avoid=blockers, caster=self.kit(), dash_far=far):
+        if move_towards_closest(goals.copy(), avoid=blockers, caster=self.kit(), dash_far=far, hop=self.hopper()):
             self.hit(self.camps_to_hit(target))
             acted = True
         if not me.is_alive():
@@ -998,9 +1145,9 @@ class Bot:
         late: bool = target is None or since >= RESCORE_ROUNDS + RESCORE_DELAY_MAX
         # (The first scoring is exempt: its turn has twice the fuel, and the draft measured those walks.)
         if self.walks_round >= 0 and (due or since >= RESCORE_ROUNDS - 1):
-            if now - self.walks_round > WALKS_FRESH and (late or self.has_fuel(self.walk_cost)):
+            if not self.walks_fresh(now) and (late or self.has_fuel(self.walk_cost)):
                 self.measure_walks(now)
-            if now - self.walks_round > WALKS_FRESH:
+            if not self.walks_fresh(now):
                 due = False  # no fuel for the walks yet
             elif due and not waited and not (target is not None and late) and not self.has_fuel(self.score_cost):
                 due = False  # walks done, scoring next turn
@@ -1077,7 +1224,7 @@ class Bot:
             self.dangers_for = None
 
         # Walks measured a turn or two ago (choose_target splits a rescore over two turns) are close enough.
-        if self.walks_round < 0 or now - self.walks_round > WALKS_FRESH:
+        if not self.walks_fresh(now):
             self.measure_walks(now, plan)
         walks: list[int] = self.walks
 
@@ -1104,6 +1251,12 @@ class Bot:
             self.dangers_for = (damage, taken, max_health)
         return farming.score_groups(self.group_rewards, walks, self.zones, self.late, self.respawn_at, excluded,
                                     now, damage, ahead, self.dangers, me.health(), max_health, claimed, self.parties)
+
+    def walks_fresh(self, now: int) -> bool:
+        """``self.walks`` can be scored with: measured in the last WALKS_FRESH rounds, or from the tile we are on."""
+        if self.walks_round < 0:
+            return False
+        return now - self.walks_round <= WALKS_FRESH or self.walks_from == cambc.me().position()
 
     @staticmethod
     def has_fuel(cost: int) -> bool:
@@ -1139,6 +1292,7 @@ class Bot:
             if spent > 0:  # (negative: we ran out during it and resumed)
                 self.walk_cost = spent
         self.walks_round = now
+        self.walks_from = me.position()
 
     def camp_damage_factor(self) -> float:
         """Share of camp damage we take: Jungle emblem -30%, Durability emblem -10% (GameRules emblem table)."""
@@ -1154,7 +1308,8 @@ class Bot:
 
         Enter when (a) carrying >= DEPOSIT_THRESHOLD gems -> our home altar (the nearest home-side one),
         (b) carrying >= MID_BAG_THRESHOLD gems and a home-side altar is within MID_BAG_RANGE,
-        or (c) carrying >= NEAR_ALTAR_THRESHOLD gems and a home-side altar is within NEAR_ALTAR_RANGE.
+        (c) carrying >= NEAR_ALTAR_THRESHOLD gems and a home-side altar is within NEAR_ALTAR_RANGE,
+        or (d) our camp is still respawning and the trip fits in the wait (see choose_altar).
         Home-side altars come from the draft's map plan (home and backup); without a plan, any altar.
         The chosen altar is kept in ``self.focused_altar`` so it is only looked up once.
         """
@@ -1164,26 +1319,103 @@ class Bot:
             return False  # nothing to bank yet: farm
         altar: Vec2 = self.focused_altar
 
-        # Awake camps can hit the altar: wait out of their reach. Camps fall asleep after two turns with
-        # nobody in range, and only then is the tribute safe (it takes ceil(gems / 10) turns under fire).
-        # Out of reach means off every tile they can hit, spawn included: on 04plaza a golem by our altar can
-        # reach part of our spawn, and champions waiting there kept it awake for 1,700 rounds.
-        awake: Bitboard = cambc.vision.awake_camp_tiles()
-        if not (awake & tiles_around(altar, THREAT_RADIUS + 1)).is_empty():
-            if not step_out_of_reach(awake, only=game_map.spawn_region(Team.ALLY)):
-                step_out_of_reach(awake)
-            return True
+        # Where to stand: any tile next to the altar. (Altars themselves are blocked: never path onto one.)
+        stand: Bitboard = tiles_around(altar, 1)
+        reach: Optional[Bitboard] = None
 
-        # Not adjacent yet: step towards any free tile next to the altar.
-        # (Altars themselves are blocked, so never path onto the altar tile.)
-        if distance(me.position(), altar) > 1:
-            move_towards_closest(tiles_around(altar, 1), caster=self.kit(), dash_far=casting.TRAVEL_DASH_MIN)
+        # Awake camps by the altar. Damage doesn't stop a tribute, but it takes ceil(gems / 10) turns under fire.
+        # Each camp only reaches its own attack range, so tribute from a tile none of them reach when there is
+        # one. [04horseshoes: four golems stand five tiles from the altars and reach four; whoever farms them
+        # keeps them awake, and waiting for "no awake camp within six tiles" left our carriers standing at the
+        # ring's entrance for 15% of the match, while the altar tiles in line with it were never in reach.]
+        awake: Bitboard = cambc.vision.awake_camp_tiles() & tiles_around(altar, THREAT_RADIUS + 1)
+        if not awake.is_empty():
+            threats: list[tuple[Bitboard, float]] = self.camp_threats(awake)
+            reach = cambc.Bitboard()
+            for tiles, _ in threats:
+                reach |= tiles
+            free: Bitboard = stand & ~static_blocked_tiles()
+            safe: Bitboard = free & ~reach
+            if not safe.is_empty():
+                stand = safe
+            else:
+                # Every tile is in reach: take the least-hit one if we survive the whole tribute comfortably
+                # (staying above the health at which abandon_tribute gives it up); otherwise wait out of reach.
+                # Camps fall asleep after two turns with nobody in range. Out of reach means off every tile they
+                # can hit, spawn included: on 04plaza a golem by our altar can reach part of our spawn, and
+                # champions waiting there kept it awake for 1,700 rounds.
+                spot: Optional[Vec2] = self.tribute_under_fire(me, free, threats)
+                if spot is None:
+                    everything: Bitboard = cambc.vision.awake_camp_tiles()
+                    if not step_out_of_reach(everything, only=game_map.spawn_region(Team.ALLY)):
+                        step_out_of_reach(everything)
+                    return True
+                stand = tiles_around(spot, 0)
+                reach = None  # we take the hits: no detour either
 
-        # Adjacent (possibly after this turn's step): start the tribute channel.
-        if distance(me.position(), altar) <= 1:
-            me.submit_gems(altar)
+        # Not there yet: step towards it, around the camps' reach if a way exists.
+        if not stand.is_set(me.position()):
+            dash: int = casting.TRAVEL_DASH_MIN
+            hop: Optional[Callable[[Vec2], bool]] = self.hopper()
+            if reach is None or not move_towards_closest(stand.copy(), avoid=reach, caster=self.kit(),
+                                                         dash_far=dash, hop=hop):
+                move_towards_closest(stand.copy(), caster=self.kit(), dash_far=dash, hop=hop)
+
+        # There (possibly after this turn's step): start the tribute channel.
+        if stand.is_set(me.position()):
+            self.tribute(altar)
 
         return True
+
+    def tribute(self, altar: Vec2) -> None:
+        """Start the tribute at ``altar`` (we stand next to it).
+
+        An enemy lock on the altar: the engine turns submit_gems into a basic attack on the lock, and five of them
+        remove it. That needs our attack ("Altar is locked and champion cannot attack it" otherwise: a hit earlier
+        this turn, or a ranged champion that walked). Like Mite: one hit a turn, a second with an attack reset,
+        and the tribute itself straight after the hit that breaks the lock.
+        """
+        me: Champion = cambc.me()
+        for _ in range(3):  # hit, reset and hit, then tribute if the lock broke
+            locked: bool = cambc.vision.altar_lock_tiles(Team.ENEMY).is_set(altar)
+            if locked and not me.can_attack() and not self.kit().reset():
+                return
+            try:
+                me.submit_gems(altar)
+            except cambc.Error:
+                return  # e.g. stunned by a camp just now, or a lock we couldn't see
+            if not locked:
+                return
+
+    @staticmethod
+    def camp_threats(camp_tiles: Bitboard) -> list[tuple[Bitboard, float]]:
+        """(tiles it can hit, strength) for each camp on ``camp_tiles``; clusters (strength 0) are left out."""
+        threats: list[tuple[Bitboard, float]] = []
+        for tile in camp_tiles.positions():
+            reach, strength = UNKNOWN_CAMP_RANGE, float(farming.UNKNOWN_STRENGTH)
+            with contextlib.suppress(cambc.Error):  # died or left sight this turn: assume the worst
+                camp: Camp = cambc.vision.camp_at(tile)
+                reach, strength = camp.attack_range(), camp.strength()
+            if strength > 0:
+                threats.append((tiles_around(tile, reach), strength))
+        return threats
+
+    def tribute_under_fire(self, me: Champion, free: Bitboard,
+                           threats: list[tuple[Bitboard, float]]) -> Optional[Vec2]:
+        """The altar tile in ``free`` where the awake camps hurt least, if a whole tribute there leaves us above
+        RECALL_HEALTH_FRACTION; else None. Worst case: every camp in reach hits us every turn (they hit the
+        nearest champion, so one fighting them takes it instead)."""
+        best: Optional[Vec2] = None
+        least: float = float("inf")
+        for tile in free.positions():
+            hurt: float = sum(strength for tiles, strength in threats if tiles.is_set(tile))
+            if hurt < least:
+                best, least = tile, hurt
+        if best is None:
+            return None
+        turns: int = max(1, -(-me.gem_count() // 10)) + distance(me.position(), best)
+        damage: float = least * self.camp_damage_factor() * turns
+        return best if me.health() - damage >= RECALL_HEALTH_FRACTION * me.max_health() else None
 
     def choose_altar(self) -> None:
         """Set ``self.focused_altar`` when it's time to bank (see deposit); clear it once the bag is empty."""
@@ -1207,6 +1439,15 @@ class Bot:
                 if not close.is_empty():
                     self.focused_altar = nearest_altar(close)
                     return
+        # Our camp is still respawning: bank now if there and back (as the crow flies) fits in the wait, rather
+        # than stand next to it with the gems.
+        if gems >= WAIT_BANK_GEMS and self.target is not None:
+            wait: int = self.respawn_at.get(self.target, 0) - cambc.round_number()
+            spare: int = (wait - WAIT_BANK_SLACK - (gems + 9) // 10) // 2  # tiles we can afford each way
+            if spare > 0:
+                close = allowed & tiles_around(me.position(), spare)
+                if not close.is_empty():
+                    self.focused_altar = nearest_altar(close)
 
     def home_altars(self) -> Bitboard:
         """Altars we tribute at: the plan's home and backup altars, or every altar without a plan.

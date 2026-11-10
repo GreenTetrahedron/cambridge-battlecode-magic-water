@@ -122,7 +122,7 @@ def probe_lines(replay: Path) -> list[str]:
 def test_engine_matches_measured_facts(tmp_path: Path) -> None:
     if not CAMBC.exists():
         pytest.skip(f"cambc CLI not found at {CAMBC}")
-    cmd = [str(CAMBC), "run", "bots/nautilus/tests/contract/probe_bot", "CB", "--map", "00expanse",
+    cmd = [str(CAMBC), "run", "nautilus-v5/tests/contract/probe_bot", "CB", "--map", "00expanse",
            "--rounds", "1", "-o", str(tmp_path)]
     proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
     assert proc.returncode == 0, f"cambc run failed:\n{proc.stdout}\n{proc.stderr}"

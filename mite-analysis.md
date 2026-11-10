@@ -255,9 +255,51 @@ the rest happen while dead.
 - **Greed is never bought, and Power is rare (2%).** They stack many *different* families: every passive counts, and Collectors rewards having many families.
 - **The first emblem depends on the map.** When gem and gold clusters make up about 80% or more of the camps on their side,
   they open with Prospector or Treasure. On monster-heavy sides (about 55% clusters) they open with Monster or Jungle.
-- **Consumables:** each champion buys about 1–1.5 teleport crystals per game (rounds about 300–700) and
-  about 0.3–0.4 altar locks per game (rounds about 430–720). The JSON doesn't show how they're used.
+- **Consumables:** see 5.1.
 - Opponents spread across families in a similar way. The difference is the amount of gold, not the build.
+
+### 5.1 Consumables (read from the replays' action logs)
+
+The JSON only lists purchases. The 114 replays also hold every action (decoded by
+`replays/analysis-tools/replay_actions.py`), so this is what Mite does with them.
+
+**Altar locks: carried, almost never placed.**
+
+| | Bought | Placed |
+|---|---|---|
+| Mite, 114 games | 211 (1.9 a game) | 3 |
+| Opponents, same games | 575 | 281 |
+
+- **Bought with the change.** After the shards, a champion with 10–29 gold left buys one lock if it has none.
+  The gold before the purchase is always 10–29.
+- **Only from mid-game.** The lowest opponent score at any purchase is 318 gems (10th percentile 332, median 402).
+  Champions of every type buy them (24–44% of champion-games).
+- **Placed only to stop a win.** All 3 placements are in one game (00road-of-riches), with the opponent at 931,
+  995 and 995 gems and an enemy champion one or two tiles from the altar.
+- **An enemy lock on their altar:** they stand next to it and tribute every turn. The engine turns each try
+  into a basic attack on the lock (five remove it). With an attack reset they hit twice in a turn, and they
+  tribute again straight after the hit that breaks it.
+
+**Teleport crystals: shortcuts through walls and holes.**
+
+- 718 bought and 639 used (5.6 a game), by every champion type. Bought *before* the shards.
+- 97% of hops are the full 3 tiles. 72% cross a wall and 28% a hole. No ward is placed first.
+- Each hop replaces a walk of at least 9 tiles (median 65). The same few tiles are used again and again
+  (00quarry: (25,8)→(22,10) 27 times).
+- Very map dependent:
+
+| Hops per game | Maps |
+|---|---|
+| 25–36 | 01concentrated-wealth, 03twisty, 01shortcut, 00road-of-riches, 02the-pond |
+| 10–20 | 00quarry, 00reverse-spiral, 03homonoliths, 04bullseye |
+| 1–8 | 00gem-fields, 00dunes, 01corridors, 04bowls, 04canyons |
+| 0 | 00anvil, 01starfish, 04comb, 00lanes and most others (00interlock: 3 hops in 12 games) |
+
+- After a hop they attack a camp (35%), tribute (24%) or keep walking (39%).
+
+**Other things the logs show.** Mite ends every turn by starting a recall and cancels it at the start of the
+next one, so a decision to go home is already one tick in. They spend about 16% of their turns not moving or
+attacking, nearly all of it capturing and tributing.
 
 ---
 
@@ -405,7 +447,7 @@ in the 8-byte shared memory instead.
 - Positions are sparse (about every 7–14 rounds per champion, accurate to ±2 tiles for wards). Grouping distances are approximate.
 - `campClear` credits the last hit, not everyone who fought. "Captured solo" means one champion stood on the camp at completion.
 - Health on returning to spawn is estimated from healing received and estimated max HP from shards bought.
-- Not visible in the JSON: draft and shared memory (section 11 is inference), recall vs walking home, altar-lock placement, teleport use, and priority settings.
+- Not visible in the JSON: draft and shared memory (section 11 is inference). Recalls, altar-lock placement, teleport use and priority settings are in the replays' action logs (section 5.1).
 
 ---
 

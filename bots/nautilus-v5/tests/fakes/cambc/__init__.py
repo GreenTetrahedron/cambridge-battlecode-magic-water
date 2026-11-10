@@ -22,6 +22,8 @@ from cambc._fake import (
     ChampionDraft,
     ChampionStats,
     ChampionType,
+    Consumable,
+    ConsumableType,
     DistanceField,
     DraftMemoryBuffer,
     Error,
@@ -47,7 +49,8 @@ from cambc._fake import (
 
 __all__ = [
     "Ability", "AbilityAoeDamage", "AbilityAttackReset", "AbilityCc", "AbilityDamage", "AbilityDash", "AbilityHeal", "AbilityShield",
-    "Bitboard", "Camp", "CampType", "Champion", "ChampionDraft", "ChampionStats", "ChampionType", "DistanceField",
+    "Bitboard", "Camp", "CampType", "Champion", "ChampionDraft", "ChampionStats", "ChampionType", "Consumable", "ConsumableType",
+    "DistanceField",
     "DraftMemoryBuffer", "Error",
     "ItemType", "SharedMemoryBuffer", "StopSimulation", "Team", "Unit", "Vec2", "World", "champions",
     "current_world", "draft", "draft_memory", "end_turn", "fuel_remaining", "game_map",

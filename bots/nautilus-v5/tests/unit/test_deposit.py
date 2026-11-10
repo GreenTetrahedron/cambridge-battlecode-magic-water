@@ -153,6 +153,7 @@ GUARDED_ALTAR = """
 
 
 def guarded(me_at: tuple[int, int], awake: bool = True, gems: int = DEPOSIT_THRESHOLD) -> tuple[World, Bot]:
+    """A monolith two tiles from the altar reaches every tile around it, and hits far too hard to tribute under."""
     world, b = setup(GUARDED_ALTAR, gems=gems)
     world.vision_radius = 8  # champions see 8 tiles
     me = world.me_champion()
@@ -221,4 +222,94 @@ def test_healthy_champion_finishes_the_tribute_under_camp_fire() -> None:
     me.submitting = True
     b.take_turn()
     assert me.is_submitting_gems() is True
+    assert world.actions == []
+
+
+# ----------------------------------------------------------------- awake camps that can't reach every altar tile
+
+HORSESHOE = """
+    . . . . . . . . . . . . .
+    . . . . . . . . . . . . .
+    . . . . . . A . . . . . .
+    . . . . . . . . . . . . .
+    . . . . . . . . . . . . .
+    . . . . . . . . . . . . .
+    . . . . . . M . . . . . .
+"""
+
+
+def horseshoe(health: float = 100, gems: int = DEPOSIT_THRESHOLD) -> tuple[World, Bot]:
+    """04horseshoes: awake golems five tiles left and right of the altar reach four."""
+    world, b = setup(HORSESHOE, gems=gems)
+    world.vision_radius = 8
+    me = world.me_champion()
+    me.hp = me.max_hp = health
+    for x in (1, 11):
+        world.add_camp_group([(x, 2)], kind=CampType.GOLEM).camps()[0].awake = True
+    return world, b
+
+
+def test_walks_to_an_altar_tile_the_awake_camps_cannot_reach() -> None:
+    world, b = horseshoe()
+    me = world.me_champion()
+    for _ in range(4):
+        assert b.deposit() is True
+        world.act_as(me)
+    assert me.pos == Vec2(6, 3)  # in line with the altar: five tiles from both golems
+    assert world.submits() == [(0, Vec2(6, 2))]
+
+
+def test_never_steps_into_their_reach_on_the_way() -> None:
+    world, b = horseshoe()
+    me = world.me_champion()
+    for _ in range(4):
+        b.deposit()
+        assert all(me.pos.chebyshev_distance(Vec2(x, 2)) > 4 for x in (1, 11))
+        world.act_as(me)
+
+
+BESIEGED = """
+    . . . . . . .
+    . . M A . . .
+    . . . . . . .
+"""
+
+
+def besieged(health: float, gems: int) -> tuple[World, Bot]:
+    """An awake wolf next to the altar reaches every tile around it."""
+    world, b = setup(BESIEGED, gems=gems)
+    world.vision_radius = 8
+    me = world.me_champion()
+    me.hp = me.max_hp = health
+    world.add_camp_group([(4, 1)], kind=CampType.WOLF).camps()[0].awake = True
+    return world, b
+
+
+def test_tributes_under_fire_when_the_damage_is_small() -> None:
+    world, b = besieged(health=1000, gems=20)  # two turns of a wolf's 20: nothing
+    assert b.deposit() is True
+    assert world.submits() == [(0, Vec2(3, 1))]
+
+
+def test_waits_when_the_tribute_would_cost_too_much_health() -> None:
+    world, b = besieged(health=100, gems=40)  # four turns of 20 leaves 20%: under the recall line
+    assert b.deposit() is True
+    assert world.submits() == []
+    assert world.me_champion().pos.chebyshev_distance(Vec2(4, 1)) > 1  # backing off
+
+
+# ----------------------------------------------------------------- banking instead of standing around
+
+
+def test_banks_while_its_camp_respawns_if_the_trip_fits() -> None:
+    world, b = setup(NEAR_ALTAR, gems=bot.WAIT_BANK_GEMS)  # altar four tiles away, bag under every threshold
+    b.target, b.respawn_at = 0, {0: world.round + 20}
+    assert b.deposit() is True
+    assert b.focused_altar == Vec2(5, 2)
+
+
+def test_stays_by_its_camp_when_it_respawns_too_soon() -> None:
+    world, b = setup(NEAR_ALTAR, gems=bot.WAIT_BANK_GEMS)
+    b.target, b.respawn_at = 0, {0: world.round + 6}
+    assert b.deposit() is False
     assert world.actions == []

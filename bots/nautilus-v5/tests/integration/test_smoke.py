@@ -29,7 +29,7 @@ def team_stdout(replay: Path, team: str = "a") -> list[str]:
     return [line for line in text.splitlines() if line.strip()]
 
 
-def run_match(map_name: str, out_dir: Path, bot_a: str = "nautilus", bot_b: str = "CB",
+def run_match(map_name: str, out_dir: Path, bot_a: str = "nautilus-v5", bot_b: str = "CB",
               rounds: int = ROUNDS) -> Path:
     if not CAMBC.exists():
         pytest.skip(f"cambc CLI not found at {CAMBC}")
