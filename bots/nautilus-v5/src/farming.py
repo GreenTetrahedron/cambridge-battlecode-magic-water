@@ -1,9 +1,12 @@
-"""Split farming: which camp group each champion takes (mite-analysis.md sections 3 and 10).
+"""Which camp group each champion takes (mite-analysis.md sections 3 and 10, mite-attack-farming-analysis.md 2-4).
 
-Every champion picks its own group by score and claims it in shared memory, so two champions don't
-farm (and split) the same camp. Own third first, the middle more as the game goes on, never the enemy
-third; monoliths only late and when ahead. A group too tough to clear alone (e.g. a lone elk early on)
-is taken by a small party instead: up to MAX_PARTY champions may claim it.
+Every champion picks its own group by score and claims it in shared memory. Own third first, the middle more as
+the game goes on, never the enemy third; monoliths only late and when ahead.
+
+Squads (mite-attack-farming-analysis.md section 2): Mite fights anything that hits back in pairs and trios (67% of
+its elk attack turns have a second champion on the group) and farms clusters alone. So a group with a monster may be
+claimed by a squad (see squad_size), and once it dies one champion captures it alone, the first in CAPTURE_ORDER
+(section 3: Marcella and Vesper Vale, whose passives multiply the reward); the others walk on to their next group.
 
 Shared memory: byte ``rank`` (0-5, our position among allied champion ids) holds the claimed group
 index + 1, or 0 for no claim.
@@ -54,6 +57,37 @@ MONOLITH_ROUND = 800  # monoliths only from here, and only when ahead (section 3
 SPELL_COOLDOWN = 8  # turns between casts of an ability (every ability has an 8-turn cooldown)
 
 CLAIM_BYTES = 6  # shared-memory bytes 0-5: one claim per champion body (Cassi and Issac are two)
+
+CAPTURE_TURNS = 5  # a capture holds the capturer on the group's tiles this long (helpers walk on meanwhile)
+MONSTERS = (int(C.WOLF), int(C.ELK), int(C.GOLEM), int(C.MONOLITH))
+# Who takes a squad's reward (mite-attack-farming-analysis.md section 3): Marcella earns 2 gold per gem she tributes,
+# Vesper Vale 33% more gold; Cassi and Issac die together and lose both bags. Champions not listed come last.
+_T = cambc.ChampionType
+CAPTURE_ORDER = {
+    int(_T.MARCELLA): 0, int(_T.VESPER_VALE): 1, int(_T.VENDETTA): 2, int(_T.HEART_OF_RUIN): 3,
+    int(_T.ISSAC): 5, int(_T.CASSI): 6,
+}  # fmt: skip
+OTHER_CAPTURER = 4  # any other champion: after the four above, before Cassi and Issac
+
+
+def capture_key(champion_type: int, champion_id: int) -> tuple[int, int]:
+    """Sort key for who captures a squad's group: lowest first."""
+    return CAPTURE_ORDER.get(int(champion_type), OTHER_CAPTURER), int(champion_id)
+
+
+def squad_size(mix: "Iterable", party: Optional[int], bodies: int) -> Optional[int]:
+    """How many champions may fight a group: at least ``party`` (party_size), and for a group with a monster a pair,
+    or a trio when it has more than one lone wolf's worth of fight (Mite: one wolf 38% shared, elk 67%, elk packs,
+    golems and monoliths 64-91%). Never more than ``bodies`` - 1 champions, so one is always free to farm, nor less
+    than a pair; clusters stay solo."""
+    if party is None:
+        return None
+    monsters = [kind for kind in mix if kind in MONSTERS]
+    if not monsters:
+        return party
+    want = 2 if monsters == [int(C.WOLF)] else 3
+    want = min(want, max(2, bodies - 1), MAX_PARTY)
+    return max(party, want)
 
 
 def group_reward(kinds: "Iterable") -> tuple[int, float]:
@@ -123,8 +157,8 @@ def damage_per_turn(strength: float, focus: float, resets: int = 0, focus_multip
 
 
 def score_group(value: float, weight: float, walk: int, clear_turns: float, wait: int) -> float:
-    """Value per turn spent getting it: weight x value / (walk + clear + wait)."""
-    return weight * value / (walk + clear_turns + wait + 1)
+    """Value per turn spent getting it: weight x value / (walk + clear + capture + wait)."""
+    return weight * value / (walk + clear_turns + CAPTURE_TURNS + wait + 1)
 
 
 def score_groups(
@@ -184,7 +218,7 @@ def score_groups(
         wait = wait if wait > 0 else 0
         if trips > 1:
             wait += (trips - 1) * (RECALL_TURNS + 2 * walk)
-        scores[i] = weight * (value / party) / (walk + health / (damage * party) + wait + 1)
+        scores[i] = weight * (value / party) / (walk + (health / damage + CAPTURE_TURNS) / party + wait + 1)
     return scores
 
 

@@ -102,6 +102,17 @@ def test_outnumbered_but_far_keeps_farming(spies) -> None:
     assert world.moves() == []
 
 
+def test_far_enemies_do_not_count_when_we_weigh_a_fight(spies) -> None:
+    """Walk straight: two enemies, but only one can reach us soon, and with an ally we take that fight."""
+    world = lane(enemy_at=(7, 5), allies=[(4, 4)])
+    near = world.champions[-1]
+    world.add_enemy((12, 2), hp=500)  # 7 tiles away: can't reach us this turn or next
+    Bot().take_turn()
+    assert world.me_champion().pos.x >= 5  # no step back towards our spawn
+    assert world.me_champion().pos.chebyshev_distance(near.pos) <= 2
+    assert spies[0].call_count == spies[1].call_count == 0
+
+
 def test_with_an_ally_near_we_engage_and_chase(spies) -> None:
     world = lane(enemy_at=(8, 5), allies=[(4, 4)])
     enemy = world.champions[-1]

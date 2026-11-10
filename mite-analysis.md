@@ -5,6 +5,11 @@ heuristics we can copy into `bots/nautilus` to reach the top 50.
 
 ## TL;DR: Mite's game plan
 
+> **Correction (from the replays' action logs, see `mite-attack-farming-analysis.md`):** point 2 below is
+> true of who *receives* a reward, not of who fights. Mite fights monster groups in pairs and trios (67% of
+> its attack turns on an elk have a second champion on the same group) and then lets one champion, usually
+> Marcella or Vesper Vale, take the whole reward. Clusters are farmed alone.
+
 1. **Fixed draft for each team size.** 5 picks: Vesper Vale > Vendetta > Heart of Ruin > Marcella > Cassi & Issac.
    4 picks: the same without Marcella. 3 picks: Heart of Ruin > Vendetta > Marcella.
 2. **Split farming, not a deathball.** About 95% of camp captures are made by a single champion. Five
@@ -110,6 +115,8 @@ turning into items.
 ## 3. Farming
 
 ### 3.1 One champion per camp
+
+*(Rewards only. The fights are shared: see the correction in the TL;DR and `mite-attack-farming-analysis.md` section 2.)*
 
 When a camp's reward is captured, every ally standing on it gets a share. Mite almost never shares:
 

@@ -188,7 +188,7 @@ def test_opening_from_the_draft_comes_first() -> None:
 def test_claimed_opening_is_skipped() -> None:
     world = farm_world()
     world.add_camp_group([(4, 4)], kind=C.GEM_CLUSTER)
-    world.add_camp_group([(9, 4)], kind=C.WOLF)
+    world.add_camp_group([(9, 4)], kind=C.GOLD_CLUSTER)  # clusters are farmed alone
     world.add_ally((0, 0))  # rank 1
     world.shared[1] = 2  # claimed group 1
     world.draft_memory = plan_memory([ZONE_OWN, ZONE_OWN], openings=[1])
@@ -369,7 +369,7 @@ def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
     world.add_camp_group([(4, 4)], kind=C.GOLEM)  # 5000 health, 120 damage a turn: ~2670 damage to clear
     b = Bot()
     b.farm_camps()
-    assert b.party_for(0) == 2  # 4 trips alone
+    before = b.dangers[0]
     me = world.me_champion()
     me.items[int(ItemType.JUNGLE_EMBLEM_OF_STRENGTH)] = 1
     me.items[int(ItemType.DURABILITY_EMBLEM_OF_HEALTH)] = 1  # ~1680 damage: 3 trips
@@ -378,7 +378,9 @@ def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
     assert b.camp_damage_factor() == pytest.approx(0.63)
     b.farm_camps()
     assert b.target == 0
-    assert b.party_for(0) == 1
+    assert b.dangers[0] == pytest.approx(0.63 * before)
+    assert farming.party_size(b.dangers[0], me.max_health()) == 1  # alone it is now 3 trips, not 4
+    assert b.party_for(0) == 2  # still fought as a pair (squads, see test_squads_*)
 
 
 # ======================================================================= draft-plan extras on the first turn
@@ -439,3 +441,70 @@ def test_walks_from_the_plan_are_only_used_on_our_spawn() -> None:
     b = Bot()
     b.farm_camps()
     assert b.walks == [3, 11]  # not on the spawn: our own measurement
+
+
+# ======================================================================= squads (mite-attack-farming-analysis.md 2-3)
+
+
+def test_squads_fight_monsters_and_leave_clusters_solo() -> None:
+    wolf, elk, gem = int(C.WOLF), int(C.ELK), int(C.GEM_CLUSTER)
+    assert farming.squad_size((gem, gem), 1, 6) == 1
+    assert farming.squad_size((wolf,), 1, 6) == 2
+    assert farming.squad_size((gem, wolf), 1, 6) == 2
+    assert farming.squad_size((wolf, wolf), 1, 6) == 3
+    assert farming.squad_size((elk,), 1, 6) == 3
+    assert farming.squad_size((elk,), 1, 3) == 2  # one champion of three stays free
+    assert farming.squad_size((elk,), 1, 1) == 2
+    assert farming.squad_size((elk,), 3, 3) == 3  # never fewer than the group needs
+    assert farming.squad_size((elk,), None, 6) is None
+
+
+def test_capture_order_puts_marcella_and_vesper_vale_first_and_cassi_last() -> None:
+    order = sorted(
+        [ChampionType.CASSI, ChampionType.ISSAC, ChampionType.HEART_OF_RUIN, ChampionType.VENDETTA,
+         ChampionType.VESPER_VALE, ChampionType.MARCELLA, ChampionType.TAVI],
+        key=lambda kind: farming.capture_key(kind, 0),
+    )
+    assert order == [ChampionType.MARCELLA, ChampionType.VESPER_VALE, ChampionType.VENDETTA,
+                     ChampionType.HEART_OF_RUIN, ChampionType.TAVI, ChampionType.ISSAC, ChampionType.CASSI]
+
+
+def squad_world(my_kind: ChampionType, mate_kind: ChampionType, mate_at: tuple[int, int]) -> World:
+    """Us on a dead wolf's tile, a squad mate claiming the same group at ``mate_at``."""
+    world = farm_world(me_at=(4, 4), kind=my_kind)
+    world.add_camp_group([(4, 4)], kind=C.WOLF).set_reward_available()
+    world.add_camp_group([(12, 4)], kind=C.GEM_CLUSTER)
+    world.add_ally(mate_at, kind=mate_kind)
+    world.shared[1] = 1  # the mate (rank 1) claims group 0
+    return world
+
+
+def test_squad_mate_first_in_capture_order_takes_the_reward() -> None:
+    world = squad_world(ChampionType.VENDETTA, ChampionType.MARCELLA, (5, 5))
+    b = Bot()
+    b.target = 0
+    b.target_round = world.round
+    b.farm_camps()
+    assert b.target == 1  # walked on to the next group
+    assert world.me_champion().pos != Vec2(4, 4)  # and off the dead group's tile, so the reward isn't split
+    assert b.avoid_until[0] > world.round
+
+
+def test_first_in_capture_order_stays_to_capture() -> None:
+    world = squad_world(ChampionType.MARCELLA, ChampionType.VENDETTA, (5, 5))
+    b = Bot()
+    b.target = 0
+    b.target_round = world.round
+    b.farm_camps()
+    assert b.target == 0
+    assert world.me_champion().pos == Vec2(4, 4)
+
+
+def test_a_far_squad_mate_does_not_take_the_reward() -> None:
+    world = squad_world(ChampionType.VENDETTA, ChampionType.MARCELLA, (16, 4))
+    b = Bot()
+    b.target = 0
+    b.target_round = world.round
+    b.farm_camps()
+    assert b.target == 0
+    assert world.me_champion().pos == Vec2(4, 4)

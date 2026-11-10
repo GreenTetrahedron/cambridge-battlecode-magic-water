@@ -227,12 +227,23 @@ def test_enemy_groups_get_the_lowest_tier_and_close_gems_the_highest() -> None:
     assert plan.tier(4) > plan.tier(1)
 
 
-def test_openings_are_near_us_never_late_or_enemy_and_spread_out() -> None:
+def test_openings_are_near_us_never_late_or_enemy_and_paired_on_monsters() -> None:
     plan = drafted_plan(lane_world())
     openings = [plan.opening(slot) for slot in range(5)]
     assert all(group in (0, 1, 4) for group in openings)
-    assert len(set(openings[:3])) == 3  # three candidates, so the first three slots differ
-    assert openings[0] == 4  # the best one goes to the first pick
+    assert len(set(openings)) == 3  # every candidate is taken
+    for group in (0, 1):  # the elk and the wolf: a pair of slots each
+        assert openings.count(group) == 2
+    assert openings.count(4) == 1  # the gem clusters: one champion
+    assert openings[:2] == [0, 0]  # the richest (the elk next to our spawn) goes to the first picks
+
+
+def test_opening_slots_fill_every_slot() -> None:
+    gem, wolf = int(C.GEM_CLUSTER), int(C.WOLF)
+    slots = draft.opening_slots([0, 1], [False, False], [3, 5], [2.0, 1.0], [[wolf], [gem]], 5)
+    assert slots[:3] == [0, 0, 1]
+    assert len(slots) == 5
+    assert draft.opening_slots([], [], [], [], [], 5) == []
 
 
 def test_mixed_side_opens_jungle() -> None:

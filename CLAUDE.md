@@ -16,6 +16,33 @@ method names or signatures.
 The strategy we are going to use is in `mite-analysis.md`.
 Read the relevant sections to guide you in what the overall goal of the strategy we are going to use is
 
+`mite-attack-farming-analysis.md` goes deeper, from the replays' action logs: how Mite fights camps (in pairs and
+trios, one champion takes the reward), who captures, how it walks, goes home and fights, each compared with v5.
+Its section 9 lists what v5 is missing, in order. Where the two files disagree, this one is right.
+
+`current-similarity-to-mite.md` is the live status: which bot version ships, its results, what it already does
+like Mite, and what it still does differently (the next improvements, in order). Read it before choosing what to
+work on: section 9 of the analysis file describes v5 before the squad changes and is partly out of date.
+
+### Keeping `current-similarity-to-mite.md` up to date
+
+This file must never describe a bot that no longer exists. Update it in the same session, before finishing,
+whenever any of these happens:
+
+- A change to the shipping bot is kept (measured and not reverted): move what it copies from Mite from "Where v5
+  differs" to "What v5 does like Mite", or rewrite the gap if it is only partly closed. Update the results in the
+  Version table and the replay folders they come from.
+- The code state changes: a commit (put its hash in "Code state"), a new bot version (e.g. `bots/nautilus-v6`:
+  update the Version table, the headings that name v5 and the opponent to beat), or a new opponent.
+- A behaviour metric in the Scorecard is re-measured, or a change is likely to move one (squads, walking, going
+  home, fights): re-run the matching script from "How to re-measure" and update the row. If you can't re-measure,
+  mark the row "not re-measured since <change>" rather than leave an old number looking current.
+- A suggested improvement is tried and rejected: say so under its gap with the result (wins both sides), so it
+  isn't tried again blindly.
+
+Always set "Last updated" to the date. Keep the rule from the user: improvements must copy Mite's strategy, not
+exploit v4, so the gaps list only Mite behaviour from the two analysis files.
+
 ## Layout
 
 - `bots/nautilus-v5/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
@@ -75,6 +102,8 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
     cast, purchase, tribute, consumable use, per champion and round). `turns DIR TEAM` gives the share of turns
     spent walking, attacking, capturing, idle...; `items` counts consumables; `dump X.repl26a FROM TO` lists
     actions. The format is described at the top of the file.
+  - `farming/`: the scripts behind `mite-attack-farming-analysis.md` (per-turn tracker, map layouts, one script
+    per table; see its README). They compare `replays/mite-wins` with `replays/v5-vs-CB` and `replays/v5-final-vs-v4`.
   - `compare.py <tools dir> <repo root>`: nautilus vs Mite metrics on 00anvil, 00interlock, 00quarry, 00gem-fields,
     00dunes (reads `replays/nautilus-vs-CB-mite-maps/`, `mite_files.json` and map layouts in `dump/`).
 - Reference runs in `replays/` (all vs CB):
@@ -95,7 +124,15 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - v5 against v4 (mirror matches are noisy, about +-6 wins per 128, so play both sides: `--bot nautilus-v5
     --opponent nautilus-v4` and the reverse): `v5-base-vs-v4` (v5 as committed in db1b485) 61/128 as A, 124/256
     both sides; `v5-final-vs-v4` + `v4-vs-v5-final` (altar locks, banking next to awake camps, fewer idle turns)
-    76/128 as A, 158/256 both sides; `v5-teleports-vs-v4` (teleport hops switched on) 67/128 as A, 140/256
+    76/128 as A, 158/256 both sides; `v5-teleports-vs-v4` (teleport hops switched on) 67/128 as A, 140/256;
+    `v5-c427862-vs-v4` + `v4-vs-v5-c427862` (c427862 re-run) 76 as A, 82 as B, 158/256
+  - Squads (mite-attack-farming-analysis.md section 9, items 1-7), `<name>-v5-vs-v4` / `-v4-vs-v5` pairs, wins as A + as B:
+    `sq1` squads on monster groups, one capturer by CAPTURE_ORDER 85 + 92; `sq2` + squad openings in the draft and
+    respawn memory for helpers 87 + 96; `ws1` + only enemies within 6 tiles count for fights 94 + 99; `rc1` + recall
+    unless something can reach us 95 + 100; `gt2` + home to heal and shop at 90 gold below 75% health 96 + 100
+    (home at 150 gold alone, `gt1`, 89 + 102); final `v5-squads-vs-v4` + `v4-vs-v5-squads` (+ casts at enemies in
+    range and while backing off) 106 + 104 = 210/256; `v5-squads-vs-CB` 121/128 (median 1,122 rounds)
+  - `v5-vs-CB`: v5 as committed in c427862 against CB, 115/128
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.

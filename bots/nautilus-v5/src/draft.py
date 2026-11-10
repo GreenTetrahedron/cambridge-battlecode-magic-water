@@ -10,7 +10,7 @@ from typing import Optional
 
 import cambc
 import map_plan
-from farming import CAMP_REWARDS
+from farming import CAMP_REWARDS, MONSTERS
 from map_plan import (
     MAP_CLUSTER_RICH,
     MAP_MONOLITH_ONLY,
@@ -60,6 +60,8 @@ GOLD_PER_GEM = 5  # gold is worth this much less than a gem when scoring a camp
 CAMP_DAMAGE_PER_TURN = 60  # rough damage one champion deals to a camp each turn, for clear time
 UNREACHED = 65535  # DistanceField value for tiles a search did not reach
 OPENING_EXTRA = 2  # opening targets come from the (team size + this) nearest groups
+OPENING_SQUAD = 2  # pick slots sent together to an opening group with a monster
+CAPTURE_TURNS = 5  # a capture holds one champion on the group this long
 
 _plan: Optional[tuple] = None
 _analysis: Optional[dict] = None
@@ -141,6 +143,25 @@ def choose_altars(
     return home, backup
 
 
+def opening_slots(farmable: list[int], late: list[bool], near: list[int], rich: list[float],
+                  group_kinds: list[list[Optional[int]]], size: int) -> list[int]:
+    """The opening group for each pick slot (mite-attack-farming-analysis.md sections 2 and 4): of the few groups
+    nearest our spawn, the richest first, a pair of slots on a group with a monster and one on clusters. Picks
+    go in draft order, so Vesper Vale and Vendetta open together, then Heart of Ruin and Marcella; Cassi and
+    Issac share a slot and so are a pair already."""
+    pool = sorted((i for i in farmable if not late[i]), key=lambda i: near[i])[: size + OPENING_EXTRA]
+    pool.sort(key=lambda i: -rich[i])
+    openings: list[int] = []
+    for i in pool:
+        squad = OPENING_SQUAD if any(kind in MONSTERS for kind in group_kinds[i]) else 1
+        openings += [i] * min(squad, size - len(openings))
+        if len(openings) >= size:
+            break
+    while pool and len(openings) < size:
+        openings.append(pool[len(openings) % len(pool)])
+    return openings
+
+
 def analyse_map(size: int) -> dict:
     """Zones, tiers, altars, map type and openings for the plan (mite-analysis.md section 11)."""
     gm = cambc.game_map
@@ -150,7 +171,7 @@ def analyse_map(size: int) -> dict:
     theirs = flood(enemy_spawn, terrain | ally_spawn)
     home, backup = choose_altars(ours, theirs, terrain | enemy_spawn)
 
-    zones, scores, late, near = [], [], [], []
+    zones, scores, late, near, rich = [], [], [], [], []
     kinds, side_kinds = [], []
     group_kinds_list: list[list[Optional[int]]] = []  # per group, as plain ints for the plan's extras
     for group in gm.camp_groups():
@@ -164,7 +185,11 @@ def analyse_map(size: int) -> dict:
             camp_health, camp_gems, camp_gold = CAMP_REWARDS.get(kind, (1, 0, 0))
             health, gems, gold = health + camp_health, gems + camp_gems, gold + camp_gold
         zones.append(zone)
-        scores.append((gems + gold / GOLD_PER_GEM) / (to_us + health / CAMP_DAMAGE_PER_TURN + 1))
+        value = gems + gold / GOLD_PER_GEM
+        scores.append(value / (to_us + health / CAMP_DAMAGE_PER_TURN + 1))
+        # Openings by total reward for the squad that takes it (mite-attack-farming-analysis.md section 4).
+        squad = OPENING_SQUAD if any(int(kind) in MONSTERS for kind in group_kinds) else 1
+        rich.append(value / (to_us + (health / CAMP_DAMAGE_PER_TURN + CAPTURE_TURNS) / squad + 1))
         late.append(C.MONOLITH in group_kinds)
         near.append(to_us)
         group_kinds_list.append([int(kind) for kind in group_kinds])
@@ -178,10 +203,7 @@ def analyse_map(size: int) -> dict:
     for rank, i in enumerate(sorted(farmable, key=lambda i: -scores[i])):
         tiers[i] = 7 - rank * 8 // len(farmable)
 
-    # Openings: the best-scoring of the few groups nearest our spawn, one per slot (section 3.1).
-    pool = sorted((i for i in farmable if not late[i]), key=lambda i: near[i])[: size + OPENING_EXTRA]
-    pool.sort(key=lambda i: -scores[i])
-    openings = [pool[slot % len(pool)] for slot in range(size)] if pool else []
+    openings = opening_slots(farmable, late, near, rich, group_kinds_list, size)
 
     area = gm.width() * gm.height()
     map_type = map_type_for(size, kinds, area, side_kinds)

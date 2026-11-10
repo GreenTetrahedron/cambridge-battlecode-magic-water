@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bot import Bot
-from cambc import Vec2, World
+from cambc import CampType, Vec2, World
 
 
 def hurt_world(hp: float, **kw: object) -> World:
@@ -61,7 +61,7 @@ def test_visible_enemy_means_walk_home_instead_of_recall() -> None:
 
 def test_awake_camp_nearby_means_walk_home_instead_of_recall() -> None:
     world = hurt_world(20)
-    group = world.add_camp_group([(10, 5)])
+    group = world.add_camp_group([(10, 5)], kind=CampType.WOLF)  # reaches 3 tiles
     for camp in group:
         camp.awake = True
     Bot().take_turn()
@@ -108,3 +108,61 @@ def test_recalls_below_45_percent_like_mite() -> None:
 def test_stays_out_at_46_percent() -> None:
     hurt_world(46)
     assert Bot().retreat() is False
+
+
+def test_awake_camp_that_cannot_reach_us_does_not_stop_a_recall() -> None:
+    world = hurt_world(20)
+    for camp in world.add_camp_group([(11, 5)], kind=CampType.WOLF):  # reaches 3 tiles
+        camp.awake = True
+    world.me_champion().pos = Vec2(7, 5)  # 4 tiles from the wolf: out of its reach
+    Bot().take_turn()
+    assert world.recalls() == [0]
+
+
+def test_far_enemy_does_not_stop_a_recall() -> None:
+    world = hurt_world(20)
+    world.me_champion().pos = Vec2(3, 5)
+    world.add_enemy((11, 5))  # 8 tiles away: can't reach us before the recall lands
+    Bot().take_turn()
+    assert world.recalls() == [0]
+
+
+def shopper_world(hp: float, gold: int) -> tuple[World, Bot]:
+    """A gem cluster to farm, ``gold`` in the bag, and a bot past its first turn (the camp layout is read)."""
+    world = hurt_world(hp)
+    world.me_champion().gold = gold
+    world.add_camp_group([(11, 1)])
+    b = Bot()
+    b.farm_camps()
+    world.act_as(world.me_champion())
+    return world, b
+
+
+def test_some_gold_and_hurt_sends_us_home_to_heal_and_shop() -> None:
+    world, b = shopper_world(60, 90)
+    b.take_turn()
+    assert world.recalls() == [0]
+    assert b.retreating
+
+
+def test_gold_and_healthy_keeps_farming() -> None:
+    world, b = shopper_world(90, 300)
+    b.take_turn()
+    assert world.recalls() == []
+
+
+def test_hurt_without_gold_keeps_farming() -> None:
+    world, b = shopper_world(60, 60)
+    b.take_turn()
+    assert world.recalls() == []
+
+
+def test_no_shopping_trip_while_capturing() -> None:
+    world = hurt_world(60)
+    world.me_champion().gold = 90
+    world.add_camp_group([(8, 5)], kind=CampType.WOLF).set_reward_available()  # we stand on its tile
+    b = Bot()
+    b.farm_camps()
+    world.act_as(world.me_champion())
+    b.take_turn()
+    assert world.recalls() == []

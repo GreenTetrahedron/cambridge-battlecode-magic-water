@@ -43,9 +43,15 @@ SWITCH_FACTOR: float = 1.5      # only switch target for a group this much bette
 STUCK_TURNS: int = 5            # this many turns without moving or attacking: give the target up
 GIVE_UP_ROUNDS: int = 20        # ...and leave that group alone for this long
 BLOCKED_RESPAWN_GUESS: int = 10 # a respawn held up by someone standing on it: assume it takes this long
+CAPTAIN_RANGE: int = 6          # a squad mate this close to a dead group, first in the capture order, captures it
+YIELD_ROUNDS: int = 10          # ...and the others leave the group alone this long (a capture takes 5)
 
 RECALL_HEALTH_FRACTION: float = 0.45  # below this share of max health: go home and heal (section 6)
 RECALL_GOLD: int = 100                # nothing to farm and this much gold: go home and shop (section 10)
+# Shopping trips (mite-attack-farming-analysis.md section 6: Mite goes home more often and less hurt, so gold
+# becomes items sooner). Home for gold alone at 150 measured no better, so gold sends us home only when hurt too.
+GOLD_TRIP: int = 90                   # this much gold and below GOLD_TRIP_HEALTH: go home to heal and shop
+GOLD_TRIP_HEALTH: float = 0.75
 IDLE_TURNS: int = 3                   # this many turns in a row with nothing to farm: bank the bag, shop for a shard
 THREAT_RADIUS: int = 5                # awake camps this close can hit us (Monolith range is 5)
 SHOP_MIN_GOLD: int = 30               # a shard costs 30: don't look at the shop with less
@@ -54,6 +60,7 @@ SHOP_MIN_GOLD: int = 30               # a shard costs 30: don't look at the shop
 ENGAGE_RADIUS: int = 8                # allies this close count towards a fight
 LOW_TARGET_HITS: int = 2              # an enemy we can kill in this many basic attacks is worth a fight alone
 DANGER_RADIUS: int = 5                # outnumbered and an enemy this close: back off (spells reach 4 tiles)
+REACH_RADIUS: int = 6                 # only enemies this close count at all: they can reach us this turn or next
 FIGHT_HEALTH: float = 0.5             # only champions with at least this share of health count / start a fight
 CHASE_RANGE: int = 4                  # never chase an enemy further away than this (it pulls us into its team)
 CHASE_SHARE: float = 2 / 3            # never chase onto tiles in the enemy third
@@ -276,11 +283,15 @@ def nearest_altar(altars: Bitboard) -> Optional[Vec2]:
 
 
 def is_safe_to_recall() -> bool:
-    """Recall is cancelled by any damage, so only start it with no visible threat nearby."""
-    me: Champion = cambc.me()
-    if get_visible_enemies():
-        return False
-    return (cambc.vision.awake_camp_tiles() & tiles_around(me.position(), THREAT_RADIUS)).is_empty()
+    """Recall is cancelled by any damage, so only start it when nothing can hit us soon: no enemy champion within
+    REACH_RADIUS and no awake camp whose own range covers our tile (camps don't chase). Mite recalls from where it
+    stands (mite-attack-farming-analysis.md section 6); waiting for an empty screen made us walk ten turns first."""
+    position: Vec2 = cambc.me().position()
+    for _, tile in located(get_visible_enemies()):
+        if distance(position, tile) <= REACH_RADIUS:
+            return False
+    awake: Bitboard = cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)
+    return awake.is_empty() or all(not reach.is_set(position) for reach, _ in Bot.camp_threats(awake))
 
 
 def ready_allies(me: Champion, radius: int, health_share: float) -> int:
@@ -439,6 +450,7 @@ class Bot:
     # Fuel: a list lookup costs ~1k fuel here and an engine call several k, so what never changes is kept.
     allies: Optional[list[Champion]]    # allied champions sorted by id (the roster never changes)
     rank: Optional[int]                 # our claim byte (see farming.ally_rank); valid once allies is set
+    capture_keys: list[tuple[int, int]] # per claim byte: that champion's farming.capture_key
     group_tiles: list[list[Vec2]]       # per group: its spawn tiles, read with camp_layout
     group_cells: list[list[int]]        # per group: row-major indices of those tiles (for distance buffers)
     group_reads: list[Callable]         # per group: reads its tiles' values from a buffer in one call
@@ -484,6 +496,7 @@ class Bot:
         self.score_cost = 0
         self.allies = None
         self.rank = None
+        self.capture_keys = []
         self.group_tiles = []
         self.group_cells = []
         self.group_reads = []
@@ -504,6 +517,7 @@ class Bot:
         if self.allies is None:
             self.allies = sorted(cambc.champions(Team.ALLY), key=int)
             self.rank = farming.ally_rank(cambc.me(), self.allies)
+            self.capture_keys = [farming.capture_key(ally.champion_name(), int(ally)) for ally in self.allies]
         return self.allies
 
     def kit(self) -> casting.Caster:
@@ -587,11 +601,20 @@ class Bot:
         # Priority 1: fight with numbers, or back off when outnumbered
         if enemies and not banking and self.fight(enemies):
             return
-        # Not fighting: still hit an enemy already in range, then carry on.
+        # Not fighting: still hit an enemy already in range, then carry on. Cast at it too (Mite casts on 19-23%
+        # of its turns in contact with enemy champions, us 6-12%: mite-attack-farming-analysis.md section 8).
+        if enemies and caster.ready:
+            self.passing_casts(me, enemies)
         self.hit(enemies)
 
         # Priority 2: deposit gems
         if self.deposit():
+            return
+
+        # Gold becomes items early (mite-attack-farming-analysis.md section 6): go home to shop between camps.
+        if self.shopping_trip(me):
+            self.retreating = True
+            self.drop_target()
             return
 
         # Priority 3: farm our own camp
@@ -610,6 +633,26 @@ class Bot:
                 and not game_map.spawn_region(Team.ALLY).is_set(me.position()) and is_safe_to_recall()):
             me.recall()
             self.retreating = True
+
+    def shopping_trip(self, me: Champion) -> bool:
+        """Recall to heal and shop when we are somewhat hurt and our gold buys several shards, unless we are
+        capturing, in a camp fight or something could cancel the recall. Returns True if we started a recall."""
+        if me.gold_count() < GOLD_TRIP or me.health() >= GOLD_TRIP_HEALTH * me.max_health():
+            return False
+        position: Vec2 = me.position()
+        if game_map.spawn_region(Team.ALLY).is_set(position):
+            return False
+        if self.camp_layout is None or self.camp_layout[0].is_set(position):
+            return False  # on a camp's tile: capturing, or about to (no layout yet: our first turn, farm first)
+        if not (cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)).is_empty():
+            return False  # a camp fight: finish it
+        if not is_safe_to_recall():
+            return False
+        try:
+            me.recall()
+        except cambc.Error:
+            return False
+        return True
 
     def hopper(self) -> Optional[Callable[[Vec2], bool]]:
         """What a walk does with a teleport hop it finds (see move_towards_closest), or None not to look for one.
@@ -789,7 +832,10 @@ class Bot:
         position: Vec2 = me.position()
         healthy: bool = me.health() >= FIGHT_HEALTH * me.max_health()
         allies: int = ready_allies(me, ENGAGE_RADIUS, FIGHT_HEALTH)
-        seen: list[tuple[Champion, Vec2]] = located(enemies)
+        # Walk straight (mite-attack-farming-analysis.md section 5): an enemy that can't reach us this turn or next
+        # is no reason to stop, count heads or turn back.
+        seen: list[tuple[Champion, Vec2]] = [(enemy, tile) for enemy, tile in located(enemies)
+                                             if distance(position, tile) <= REACH_RADIUS]
         if not seen:
             return False
         low: list[Champion] = [enemy for enemy, _ in seen
@@ -824,11 +870,39 @@ class Bot:
             # range, then recalls once nothing can hit us).
             if not healthy:
                 self.going_home = True
+            # Cover the retreat: a stun that doesn't stop our walk on the nearest enemy, else a shield.
+            self.retreat_casts(me, seen)
             # Kite: a dash puts two free tiles between us.
             move_towards_closest(game_map.spawn_region(Team.ALLY).copy(), caster=self.kit())
             attack_first_in_range(enemies)  # melee can still swing
             return True
         return False
+
+    def passing_casts(self, me: Champion, enemies: list[Champion]) -> bool:
+        """Casts at enemies already within our basic attack range when we don't take the fight (we hit them
+        anyway). Returns True if we cast."""
+        seen: list[tuple[Champion, Vec2]] = located(enemies)
+        if not seen:
+            return False
+        try:
+            reach: Bitboard = me.attack_tiles()
+        except cambc.Error:
+            return False
+        close: list[tuple[Champion, Vec2]] = [(enemy, tile) for enemy, tile in seen if reach.is_set(tile)]
+        return bool(close) and self.fight_casts(me, [enemy for enemy, _ in close], close)
+
+    def retreat_casts(self, me: Champion, seen: list[tuple[Champion, Vec2]]) -> bool:
+        """Backing off: stun the nearest enemy if our stun leaves the walk free (Cassi), else shield up."""
+        caster: casting.Caster = self.kit()
+        if not caster.ready:
+            return False
+        stun: Optional[casting.Slot] = caster.has(casting.CC)
+        if stun is not None and not stun.exclusive:
+            position: Vec2 = me.position()
+            for enemy, tile in sorted(seen, key=lambda pair: distance(position, pair[1])):
+                if distance(position, tile) <= stun.reach and caster.use(stun, enemy):
+                    return True
+        return caster.shield(True)
 
     def fight_casts(self, me: Champion, targets: list[Champion], seen: list[tuple[Champion, Vec2]]) -> bool:
         """Casts before our attack in a fight we take (see casting.py): a stun or spell on the weakest target,
@@ -995,11 +1069,14 @@ class Bot:
                 blockers |= tiles
                 continue
 
-            self.respawn_at.pop(i, None)
             if isinstance(state, game_map.CampGroupRewardAvailable):
+                # A group we left to a squad mate keeps the respawn we expect after its capture (yield_capture).
+                if self.avoid_until.get(i, 0) <= now:
+                    self.respawn_at.pop(i, None)
                 capturing |= tiles
                 goals_by_group[i] = tiles
             else:
+                self.respawn_at.pop(i, None)
                 # Alive: head for the camps themselves (we stop next to them), not their empty tiles.
                 live: Bitboard = tiles & live_camps
                 goals_by_group[i] = tiles if live.is_empty() else live  # unseen camps (e.g. in a bush)
@@ -1007,6 +1084,17 @@ class Bot:
 
         position: Vec2 = me.position()
         target: Optional[int] = self.choose_target(now)
+        # Our squad's group is dead: the squad mate first in the capture order takes the reward alone, the rest
+        # walk on (a capture splits the reward among everyone on the group's tiles).
+        if target is not None and capturing.is_set(self.group_tiles[target][0]) and self.yield_capture(target, now):
+            target = self.choose_target(now)
+        yielded: Bitboard = cambc.Bitboard()
+        for group_index, until in self.avoid_until.items():
+            if until > now and group_index != target:
+                yielded |= groups[group_index][1] & capturing
+        if not yielded.is_empty():
+            capturing &= ~yielded
+            blockers |= yielded
         goals: Bitboard = (goals_by_group.get(target, groups[target][1]) if target is not None
                            else cambc.Bitboard())
 
@@ -1051,6 +1139,33 @@ class Bot:
             self.avoid_until[target] = now + GIVE_UP_ROUNDS
             self.drop_target()
         return True
+
+    def yield_capture(self, group: int, now: int) -> bool:
+        """Leave ``group`` (dead, its reward waiting) to a squad mate first in the capture order, if one that claims
+        it is within CAPTAIN_RANGE of its tiles. Returns True if we gave the group up."""
+        me: Champion = cambc.me()
+        allies: list[Champion] = self.roster()
+        if self.rank is None or self.rank >= len(self.capture_keys):
+            return False
+        mine: tuple[int, int] = self.capture_keys[self.rank]
+        tiles: list[Vec2] = self.group_tiles[group]
+        claims: dict[int, list[int]] = farming.other_claims(me, allies)
+        for rank in claims.get(group, []):
+            if rank >= len(self.capture_keys) or self.capture_keys[rank] > mine:
+                continue
+            try:
+                spot: Vec2 = allies[rank].position()
+            except cambc.Error:
+                continue  # out of our sight: not here yet
+            if min(distance(spot, tile) for tile in tiles) <= CAPTAIN_RANGE:
+                self.avoid_until[group] = now + YIELD_ROUNDS
+                # It respawns a full timer after the capture: don't walk back before (we won't see it go).
+                with contextlib.suppress(cambc.Error):
+                    timer: int = self.camp_layout[1][group][0].max_respawn_timer() if self.camp_layout else 0
+                    self.respawn_at[group] = now + farming.CAPTURE_TURNS + timer
+                self.drop_target()
+                return True
+        return False
 
     def farm_casts(self, me: Champion, target: int) -> bool:
         """Casts while farming ``target`` (see casting.py), most valuable first. Returns True if we cast.
@@ -1237,6 +1352,7 @@ class Bot:
         taken: float = self.camp_damage_factor()
         # Party sizes too: several trip estimates per group were enough to run a scoring turn out of fuel.
         max_health: float = me.max_health()
+        bodies: int = len(self.roster())
         if self.dangers_for != (damage, taken, max_health):
             # Most groups share a camp mix (a lone wolf, a gem cluster...): work each mix out once.
             by_mix: dict[tuple, tuple[float, Optional[int]]] = {}
@@ -1244,7 +1360,7 @@ class Bot:
             for mix in self.group_mix:
                 if mix not in by_mix:
                     danger: float = taken * farming.damage_taken(mix, damage)
-                    by_mix[mix] = danger, farming.party_size(danger, max_health)
+                    by_mix[mix] = danger, farming.squad_size(mix, farming.party_size(danger, max_health), bodies)
                 danger, party = by_mix[mix]
                 self.dangers.append(danger)
                 self.parties.append(party)
