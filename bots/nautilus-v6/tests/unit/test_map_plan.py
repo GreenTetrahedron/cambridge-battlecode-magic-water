@@ -189,3 +189,14 @@ def test_zones_and_late_in_one_pass_match_the_per_group_reads() -> None:
     zones, late = plan.zones_and_late(6)  # two more than the plan has: unknown groups
     assert zones == [plan.zone(i) for i in range(6)]
     assert late == [plan.late_only(i) for i in range(6)]
+
+
+def test_the_prize_bit_round_trips_without_touching_the_rest() -> None:
+    packed = [map_plan.pack_group(ZONE_MIDDLE, 5, False, prize=True), map_plan.pack_group(ZONE_MIDDLE, 5, True)]
+    plan = map_plan.decode(map_plan.encode(3, 0, None, None, [], [], [], packed))
+    assert plan is not None
+    assert plan.prizes(4) == {0}  # groups past the plan's count are never prizes
+    assert [plan.prize(i) for i in range(2)] == [True, False]
+    assert [plan.zone(i) for i in range(2)] == [ZONE_MIDDLE, ZONE_MIDDLE]
+    assert [plan.tier(i) for i in range(2)] == [5, 5]
+    assert [plan.late_only(i) for i in range(2)] == [False, True]

@@ -88,10 +88,31 @@ def lane(enemy_at: tuple[int, int], allies: list[tuple[int, int]] | None = None,
 def test_outnumbered_and_close_backs_off_towards_spawn_hitting_on_the_way(spies) -> None:
     world = lane(enemy_at=(6, 5))
     enemy = world.champions[-1]
+    world.add_enemy((7, 6), hp=500)  # two of them, one of us
     Bot().take_turn()
     assert world.me_champion().pos.x == 4  # stepped home
     assert world.attacks() == [(0, int(enemy))] or world.attacks() == []
     assert spies[0].call_count == spies[1].call_count == 0
+
+
+def test_an_even_fight_is_taken(spies) -> None:
+    """One against one with at least the enemy's health: fight (Mite takes even fights; backing off from one only
+    got us hit all the way home, and 52% of our deaths to champions came when we weren't outnumbered)."""
+    world = lane(enemy_at=(7, 5))
+    enemy = world.champions[-1]
+    Bot().take_turn()
+    assert world.me_champion().pos.chebyshev_distance(enemy.pos) == 1  # stepped in
+    assert world.attacks() == [(0, int(enemy))]
+    assert spies[0].call_count == spies[1].call_count == 0
+
+
+def test_even_numbers_with_less_health_back_off(spies) -> None:
+    """Heads alone don't make it even: a lone Issac against a full-health Vendetta backs off."""
+    world = lane(enemy_at=(7, 5), hp=600)  # 600 of 900: healthy enough to fight, but the enemy has more
+    world.champions[-1].hp = 900
+    world.champions[-1].max_hp = 900
+    Bot().take_turn()
+    assert world.me_champion().pos.x == 4
 
 
 def test_outnumbered_but_far_keeps_farming(spies) -> None:
@@ -203,6 +224,7 @@ def test_healthy_champion_next_to_the_altar_tributes_under_fire() -> None:
 
 def test_hurt_champion_with_gems_still_backs_off() -> None:
     world = lane(enemy_at=(7, 5), gems=50, hp=500)  # 500 / 900 = 56%: below BANK_UNDER_FIRE_HEALTH
+    world.champions[-1].hp = 900  # and less health than the enemy: no fight to take
     world.altars.set(Vec2(9, 5))
     Bot().take_turn()
     assert world.me_champion().pos.x == 4  # stepped towards our spawn
@@ -311,6 +333,7 @@ def test_hurt_champion_does_not_start_a_fight_even_with_an_ally() -> None:
 
 def test_hurt_ally_does_not_count_towards_numbers() -> None:
     world = lane(enemy_at=(8, 5), allies=[(4, 4)])
+    world.add_enemy((8, 6), hp=500)  # two against our two, but...
     ally = next(c for c in world.champions if c.team_value == 0 and c.pos == Vec2(4, 4))
     ally.hp = 30  # of 100
     Bot().take_turn()
@@ -326,6 +349,7 @@ def test_never_chases_an_enemy_far_away() -> None:
 def test_backing_off_from_enemies_at_our_camp_gives_the_camp_up() -> None:
     """00anvil: Marcella stepped to her camp and back from the enemy guarding it for 500 rounds."""
     world = lane(enemy_at=(8, 5))
+    world.add_enemy((9, 5), hp=500)  # two of them
     world.add_camp_group([(9, 6)], kind=CampType.GEM_CLUSTER)
     b = Bot()
     b.target, b.opened, b.target_round = 0, True, world.round

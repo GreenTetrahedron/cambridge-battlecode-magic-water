@@ -10,7 +10,7 @@ Layout (version 1). All values are single bytes; 255 means "none".
     11-15    first emblem family per pick slot
     16-20    drafted ChampionDraft id per pick slot
     21       number of camp groups N
-    22..     per group: zone (bits 0-1) | priority tier (bits 2-4) | late only (bit 5)
+    22..     per group: zone (bits 0-1) | priority tier (bits 2-4) | late only (bit 5) | prize (bit 6)
 
 Optional extras section, right after the groups (champions that don't find it, or find it damaged, read the
 same facts from the engine instead; it only saves fuel on their first turn):
@@ -76,8 +76,9 @@ _FOCUS_PICKS = (4, 5, 6, 11)  # Stellar, Prism, Marcella, Heart of Ruin
 _HEALTH_PICKS = (3,)  # Cassi & Issac
 
 
-def pack_group(zone: int, tier: int, late_only: bool) -> int:
-    return (zone & 3) | (tier & 7) << 2 | int(late_only) << 5
+def pack_group(zone: int, tier: int, late_only: bool, prize: bool = False) -> int:
+    """One group's byte. ``prize``: a rich group both teams can reach (draft.prize_groups)."""
+    return (zone & 3) | (tier & 7) << 2 | int(late_only) << 5 | int(prize) << 6
 
 
 def encode(
@@ -213,8 +214,16 @@ class MapPlan:
         late: list[bool] = [value & 32 != 0 for value in packed] + [False] * missing
         return zones, late
 
+    def prizes(self, count: int) -> set[int]:
+        """Groups among 0..count-1 the draft marked as prizes (see draft.prize_groups)."""
+        packed: bytes = self.data[OFF_GROUPS : OFF_GROUPS + min(count, self.group_count)]
+        return {i for i, value in enumerate(packed) if value & 64}
+
     def zone(self, index: int) -> int:
         return self._group(index) & 3
+
+    def prize(self, index: int) -> bool:
+        return bool(self._group(index) >> 6 & 1)
 
     def tier(self, index: int) -> int:
         return self._group(index) >> 2 & 7

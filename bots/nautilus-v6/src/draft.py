@@ -10,7 +10,7 @@ from typing import Optional
 
 import cambc
 import map_plan
-from farming import CAMP_REWARDS, MONSTERS
+from farming import CAMP_REWARDS, MONSTERS, prize_party
 from map_plan import (
     MAP_CLUSTER_RICH,
     MAP_MONOLITH_ONLY,
@@ -62,6 +62,20 @@ UNREACHED = 65535  # DistanceField value for tiles a search did not reach
 OPENING_EXTRA = 2  # opening targets come from the (team size + this) nearest groups
 OPENING_SQUAD = 2  # pick slots sent together to an opening group with a monster
 CAPTURE_TURNS = 5  # a capture holds one champion on the group this long
+# Prizes: a group in the middle third earning at least PRIZE_SHARE of the map's gems per round (each group's gems
+# over its respawn time; monoliths left out, they are late-only). Both teams reach it equally fast, so every
+# capture there is also one the enemy doesn't make. Mite takes them early and holds them: 00anvil's two 3-gem
+# groups by rounds 16 and 25, then 13-23 captures each a game (opponents 0-7); 00quarry, 00interlock, 01hooks and
+# 04compass likewise. Our platform losses by 500+ gems were mostly an opponent holding such groups (00vault's
+# 49-cluster group, 01starvation's 4-gem group, 00anvil's gem groups). Found from camp types and walks only, so
+# it works on maps we have never seen.
+PRIZE_SHARE = 0.15
+PRIZE_MAX_HEALTH = 6000  # ...and quick to clear (00vault's 49 clusters: 5,880; 02the-pack's 48 wolves: 64,800)
+RESPAWN_ROUNDS = {C.WOLF: 40, C.ELK: 60, C.GOLEM: 80, C.GEM_CLUSTER: 50, C.GOLD_CLUSTER: 50, C.MONOLITH: 150}
+# Only groups with nothing tougher than a wolf: quick to clear and re-take, like the groups Mite holds early
+# (00anvil's gem groups by round 16, 00quarry's wolf + gem groups by 44-60). Elk and golem groups stay squad
+# targets: scoring every rich middle group this way cost gold and lives against v5.
+PRIZE_KINDS = (C.WOLF, C.GEM_CLUSTER, C.GOLD_CLUSTER)
 
 _plan: Optional[tuple] = None
 _analysis: Optional[dict] = None
@@ -143,15 +157,46 @@ def choose_altars(
     return home, backup
 
 
+def prize_groups(zones: list[int], late: list[bool], group_kinds: list[list[Optional[int]]]) -> set[int]:
+    """Groups in the middle third that earn at least PRIZE_SHARE of the map's gems per round (see PRIZE_SHARE)."""
+    rates = []
+    for i, kinds in enumerate(group_kinds):
+        gems = sum(CAMP_REWARDS.get(kind, (0, 0, 0))[1] for kind in kinds)
+        respawn = max((RESPAWN_ROUNDS.get(kind, 50) for kind in kinds), default=50)
+        rates.append(0.0 if late[i] else gems / respawn)
+    total = sum(rates)
+    if total <= 0:
+        return set()
+    return {i for i, rate in enumerate(rates) if zones[i] == ZONE_MIDDLE and rate >= PRIZE_SHARE * total
+            and all(kind in PRIZE_KINDS for kind in group_kinds[i])
+            and sum(CAMP_REWARDS.get(kind, (0, 0, 0))[0] for kind in group_kinds[i]) <= PRIZE_MAX_HEALTH}
+
+
 def opening_slots(farmable: list[int], late: list[bool], near: list[int], rich: list[float],
-                  group_kinds: list[list[Optional[int]]], size: int) -> list[int]:
+                  group_kinds: list[list[Optional[int]]], size: int, prizes: Optional[set[int]] = None,
+                  healths: Optional[list[int]] = None) -> list[int]:
     """The opening group for each pick slot (mite-attack-farming-analysis.md sections 2 and 4): of the few groups
     nearest our spawn, the richest first, a pair of slots on a group with a monster and one on clusters. Picks
     go in draft order, so Vesper Vale and Vendetta open together, then Heart of Ruin and Marcella; Cassi and
-    Issac share a slot and so are a pair already."""
-    pool = sorted((i for i in farmable if not late[i]), key=lambda i: near[i])[: size + OPENING_EXTRA]
+    Issac share a slot and so are a pair already.
+
+    ``prizes`` (prize_groups) come first, however far: the first team there holds
+    them (Mite on 00anvil). A prize gets enough slots to clear it quickly (prize_party, ``healths`` per group),
+    and one slot is always left for the rest."""
+    prizes = prizes or set()
+    first = [i for i in farmable if i in prizes and not late[i]]
+    first.sort(key=lambda i: -rich[i])
+    pool = sorted((i for i in farmable if not late[i] and i not in first), key=lambda i: near[i])
+    pool = pool[: size + OPENING_EXTRA]
     pool.sort(key=lambda i: -rich[i])
     openings: list[int] = []
+    for i in first:
+        squad = OPENING_SQUAD if any(kind in MONSTERS for kind in group_kinds[i]) else 1
+        if healths is not None and squad == 1:  # clusters only, like the champions' prize parties
+            squad = prize_party(healths[i], CAMP_DAMAGE_PER_TURN, size)
+        openings += [i] * max(0, min(squad, size - 1 - len(openings)))
+        if len(openings) >= size - 1:
+            break
     for i in pool:
         squad = OPENING_SQUAD if any(kind in MONSTERS for kind in group_kinds[i]) else 1
         openings += [i] * min(squad, size - len(openings))
@@ -171,7 +216,7 @@ def analyse_map(size: int) -> dict:
     theirs = flood(enemy_spawn, terrain | ally_spawn)
     home, backup = choose_altars(ours, theirs, terrain | enemy_spawn)
 
-    zones, scores, late, near, rich = [], [], [], [], []
+    zones, scores, late, near, rich, healths = [], [], [], [], [], []
     kinds, side_kinds = [], []
     group_kinds_list: list[list[Optional[int]]] = []  # per group, as plain ints for the plan's extras
     for group in gm.camp_groups():
@@ -192,6 +237,7 @@ def analyse_map(size: int) -> dict:
         rich.append(value / (to_us + (health / CAMP_DAMAGE_PER_TURN + CAPTURE_TURNS) / squad + 1))
         late.append(C.MONOLITH in group_kinds)
         near.append(to_us)
+        healths.append(health)
         group_kinds_list.append([int(kind) for kind in group_kinds])
         kinds += group_kinds
         if zone in (ZONE_OWN, ZONE_MIDDLE):
@@ -203,7 +249,8 @@ def analyse_map(size: int) -> dict:
     for rank, i in enumerate(sorted(farmable, key=lambda i: -scores[i])):
         tiers[i] = 7 - rank * 8 // len(farmable)
 
-    openings = opening_slots(farmable, late, near, rich, group_kinds_list, size)
+    prizes = prize_groups(zones, late, group_kinds_list)
+    openings = opening_slots(farmable, late, near, rich, group_kinds_list, size, prizes, healths)
 
     area = gm.width() * gm.height()
     map_type = map_type_for(size, kinds, area, side_kinds)
@@ -215,7 +262,7 @@ def analyse_map(size: int) -> dict:
         # Section 5: Prospector when clusters dominate our side, whatever the map type (00anvil is 3-pick
         # "starved" but 80% clusters, and Mite opens Prospector there); Jungle on monster-heavy sides.
         "emblem": map_plan.PROSPECTOR if cluster_heavy(side_kinds, PROSPECTOR_SHARE) else map_plan.JUNGLE,
-        "groups": [map_plan.pack_group(zones[i], tiers[i], late[i]) for i in range(len(zones))],
+        "groups": [map_plan.pack_group(zones[i], tiers[i], late[i], i in prizes) for i in range(len(zones))],
         # Extras for the champions' first turn (map_plan docstring): saves them reading every camp's type and
         # a full-map walk. Same walls as their own search: terrain plus the enemy spawn.
         "walks": near,

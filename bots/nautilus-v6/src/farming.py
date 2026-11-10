@@ -55,6 +55,11 @@ MIDDLE_START_WEIGHT = 1.0  # the middle third counts as much as our own (Mite: 5
 FULL_PUSH_ROUND = 600  # ...rising to full weight by this round (section 3.2)
 MONOLITH_ROUND = 800  # monoliths only from here, and only when ahead (section 3.3)
 SPELL_COOLDOWN = 8  # turns between casts of an ability (every ability has an 8-turn cooldown)
+# Prize groups (draft.prize_groups: rich and as near the enemy as us). A gem we take there is also one the enemy
+# doesn't, so it counts PRIZE_WEIGHT times; a big one gets enough champions to clear it fast (prize_party).
+PRIZE_WEIGHT = 2.0
+PRIZE_CLEAR_TURNS = 20  # a prize gets enough champions to clear it in about this many turns...
+PRIZE_MAX_PARTY = 4  # ...up to this many (00vault: 49 gem clusters, ~100 turns alone)
 GATE_WEIGHT = 3.0  # a group walling in our only altar tiles counts this much more: every bag waits on it
 
 CLAIM_BYTES = 6  # shared-memory bytes 0-5: one claim per champion body (Cassi and Issac are two)
@@ -148,6 +153,13 @@ def zone_weight(zone: int, round_number: int) -> float:
     return 0.0
 
 
+def prize_party(health: float, damage: float, bodies: int) -> int:
+    """Champions for a prize of ``health``: enough to clear it in about PRIZE_CLEAR_TURNS turns at ``damage`` each,
+    at most PRIZE_MAX_PARTY and never every body (one stays free to farm)."""
+    wanted = int(-(-health // (max(1.0, damage) * PRIZE_CLEAR_TURNS)))
+    return max(1, min(wanted, PRIZE_MAX_PARTY, bodies - 1))
+
+
 def damage_per_turn(strength: float, focus: float, resets: int = 0, focus_multiplier: float = 0.0) -> float:
     """Rough damage we deal to a camp each turn: a basic attack, plus the casts we really make on cooldown.
 
@@ -178,6 +190,8 @@ def score_groups(
     claimed: Optional[dict[int, int]] = None,
     parties: Optional[list[Optional[int]]] = None,
     gates: Optional[set[int]] = None,
+    prizes: Optional[set[int]] = None,
+    gate_party: int = MAX_PARTY,
 ) -> dict[int, float]:
     """Score every group we may farm; groups we must not (or can't clear in MAX_TRIPS trips) are left out.
 
@@ -188,6 +202,8 @@ def score_groups(
     ``parties``: each group's party_size for ``max_health``, if the caller cached them (it costs fuel).
     ``gates``: groups walling in our altar (bot.find_altar_gates). They are scored whatever their zone, toughness
     or monoliths, with a full squad (MAX_PARTY) and GATE_WEIGHT: until one is cleared nobody can bank.
+    ``prizes``: rich groups as near the enemy as us (draft.prize_groups); they count PRIZE_WEIGHT times.
+    ``gate_party``: champions for a gate no party can clear (the whole team: Mite at the 01boss-battle monoliths).
     """
     # Fuel: this runs over every group on each rescore (40+ on big maps), so the loop avoids function calls
     # (each costs several k fuel in the sandbox); the maths is trips_needed / zone_weight / score_group inlined.
@@ -197,6 +213,7 @@ def score_groups(
     first = max(0.0, health_left - RECALL_SHARE * max_health)  # damage we can take before our first recall
     scores: dict[int, float] = {}
     gates = gates or set()
+    prizes = prizes or set()
     for i, (health, value) in enumerate(rewards):
         walk = walks[i]
         gate = i in gates
@@ -205,6 +222,8 @@ def score_groups(
         weight = GATE_WEIGHT * max(1.0, weights[zones[i]]) if gate else weights[zones[i]]
         if weight <= 0:
             continue
+        if i in prizes:
+            weight *= PRIZE_WEIGHT
         if dangers is None:
             party, trips = 1, 1
         else:
@@ -212,7 +231,7 @@ def score_groups(
             if party is None:
                 if not gate:
                     continue
-                party = MAX_PARTY
+                party = gate_party
             shared = dangers[i] / (party * party)
             trips = 1 if shared <= first else trips_needed(shared, health_left, max_health)
             if trips > MAX_TRIPS:

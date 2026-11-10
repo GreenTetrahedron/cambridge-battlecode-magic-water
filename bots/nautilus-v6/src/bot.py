@@ -44,6 +44,11 @@ BANK_TRAIL: int = 6                    # stepping back onto one of our last this
 
 RESCORE_ROUNDS: int = 25        # re-check our farming target this often
 SWITCH_FACTOR: float = 1.5      # only switch target for a group this much better (no flip-flopping)
+PRIZE_WAIT_ROUNDS: int = 60     # wait next to a prize (draft.prize_groups) that respawns within this many rounds
+PRIZE_HOLD_RANGE: int = 2       # ...this close to its tiles (not on them: that would block the respawn)
+SIDE_TRIP_SLACK: int = 3        # a side trip while a prize respawns must end this many rounds before it is back
+RALLY_RANGE: int = 8            # squad mates this close to a group too tough for one count as there
+RALLY_WAIT: int = 20            # waiting this long for squad mates that don't come: leave the group for now
 STUCK_TURNS: int = 5            # this many turns without moving or attacking: give the target up
 GIVE_UP_ROUNDS: int = 20        # ...and leave that group alone for this long
 BLOCKED_RESPAWN_GUESS: int = 10 # a respawn held up by someone standing on it: assume it takes this long
@@ -338,11 +343,34 @@ def is_safe_to_recall() -> bool:
     return awake.is_empty() or all(not reach.is_set(position) for reach, _ in Bot.camp_threats(awake))
 
 
+def allied_health(me: Champion, radius: int, health_share: float) -> float:
+    """Summed health of visible allies (not us) within ``radius`` with at least ``health_share`` of their health."""
+    position: Vec2 = me.position()
+    total: float = 0.0
+    try:
+        allies: list[Champion] = cambc.vision.champions(Team.ALLY)
+    except cambc.Error:
+        return 0.0
+    for ally in allies:
+        try:
+            health: float = ally.health()
+            if (int(ally) != int(me) and distance(position, ally.position()) <= radius
+                    and health >= health_share * ally.max_health()):
+                total += health
+        except cambc.Error:
+            continue
+    return total
+
+
 def ready_allies(me: Champion, radius: int, health_share: float) -> int:
     """Visible allies (not us) within ``radius`` with at least ``health_share`` of their health."""
     position: Vec2 = me.position()
     count: int = 0
-    for ally in cambc.vision.champions(Team.ALLY):
+    try:
+        allies: list[Champion] = cambc.vision.champions(Team.ALLY)
+    except cambc.Error:
+        return 0  # an ally on a visible tile died this turn [04sanctum: "No visible entity of this kind..."]
+    for ally in allies:
         try:
             if (int(ally) != int(me) and distance(position, ally.position()) <= radius
                     and ally.health() >= health_share * ally.max_health()):
@@ -510,6 +538,10 @@ class Bot:
     map_width: int
     zones: list[int]                    # per group: map-plan zone, read with group_rewards
     late: list[bool]                    # per group: only farm late (monoliths), read with group_rewards
+    prizes: set[int]                    # groups the draft marked as prizes (draft.prize_groups)
+    last_damage: float                  # our damage per turn to camps, from the last scoring
+    lone_risk: list[bool]               # per group: no party of ours can clear it (party_size is None)
+    rally_turns: int                    # turns we have waited for squad mates at our target
     dangers_for: Optional[tuple[float, float, float]]  # (damage, damage-taken factor, max health) of the caches below
     dangers: list[float]                # per group: damage it deals us while we clear it
     parties: list[Optional[int]]        # per group: champions needed to clear it (farming.party_size)
@@ -561,6 +593,10 @@ class Bot:
         self.map_width = 0
         self.zones = []
         self.late = []
+        self.prizes = set()
+        self.last_damage = 1.0
+        self.lone_risk = []
+        self.rally_turns = 0
         self.dangers_for = None
         self.dangers = []
         self.parties = []
@@ -668,6 +704,8 @@ class Bot:
         if enemies and caster.ready:
             self.passing_casts(me, enemies)
         self.hit(enemies)
+        if me.position().x < 0:
+            return  # killed during our own turn (Ren's retaliation): a dead champion is at (-1, -1)
 
         # Priority 2: deposit gems
         if self.deposit():
@@ -950,7 +988,8 @@ class Bot:
     def fight(self, enemies: list[Champion]) -> bool:
         """Fight only with numbers (section 7). Returns True if that used our turn.
 
-        - Engage when we are healthy and our healthy allies near us >= visible enemies, or an enemy is low:
+        - Engage when we are healthy and we and our healthy allies near us are at least as many as the enemies and
+          have at least their health between us, or an enemy is low:
           hit it, or chase it if it is close (never far, never into the enemy third).
         - Outnumbered (or hurt) with an enemy close: back off towards our spawn.
         - Otherwise leave the turn to farming.
@@ -970,7 +1009,13 @@ class Bot:
         low: list[Champion] = [enemy for enemy, _ in seen
                                if health_or(enemy, float("inf")) <= LOW_TARGET_HITS * me.strength()]
 
-        if healthy and (allies >= len(seen) or low):
+        # We count too: an even fight is taken (Mite: 28% of its contact turns are even, and outnumbered it still
+        # attacks 39% of the time). Turning our back on an even fight only gets us hit on the way home. Heads alone
+        # don't make it even: a lone Issac (900 health) against a full-health Vendetta is not, so the health we
+        # bring must match theirs too.
+        ours: float = me.health() + allied_health(me, ENGAGE_RADIUS, FIGHT_HEALTH)
+        theirs_health: float = sum(health_or(enemy, 0.0) for enemy, _ in seen)
+        if healthy and ((allies + 1 >= len(seen) and ours >= theirs_health) or low):
             targets: list[Champion] = low or [enemy for enemy, _ in seen]
             self.fight_casts(me, targets, seen)
             if self.hit(targets):
@@ -1269,10 +1314,22 @@ class Bot:
             return self.scoring_next  # picking a target next turn: hold still rather than recall
         self.no_target_turns = 0
 
+        # A group too tough for one: go in together (see wait_for_squad).
+        if target < len(self.lone_risk) and self.lone_risk[target] and self.wait_for_squad(me, target, now):
+            return True
+
+        # Waiting for our prize to respawn: stand next to it (on it would block the respawn) and be first there.
+        if (target in self.prizes and self.respawn_at.get(target, 0) > now
+                and min(distance(position, tile) for tile in self.group_tiles[target]) <= PRIZE_HOLD_RANGE):
+            self.stuck_turns = 0
+            return True
+
         # Casts first (a dash or a spell changes what we can hit), then hit our own group's camps, plus any
         # awake camp that is already hitting us. Sleeping camps of other groups are left alone: hitting one
         # wakes its whole group.
         acted: bool = self.farm_casts(me, target)
+        if me.position().x < 0:
+            return True  # killed during our own turn [00lanes vs CB]
         acted = self.hit(self.camps_to_hit(target)) or acted
         # Walking to a far target: dash along the way (Heart of Ruin keeps its dash for the opener when close).
         far: int = casting.OPENER_KEEP if self.kit().landing_dash else casting.TRAVEL_DASH_MIN
@@ -1332,6 +1389,8 @@ class Bot:
         if not caster.ready or self.camp_layout is None:
             return False
         position: Vec2 = me.position()
+        if position.x < 0:
+            return False  # killed earlier this turn (a dead champion is at (-1, -1)) [04gem-caverns vs CB: Cassi]
         group_tiles: Bitboard = self.camp_layout[1][target][1]
         live: Bitboard = cambc.vision.camp_tiles()
         awake: Bitboard = cambc.vision.awake_camp_tiles()
@@ -1397,7 +1456,11 @@ class Bot:
         # Drop a target that won't be back by the time we get there, that we gave up on,
         # or that lower-ranked allies already fill (one champion per group, a small party for a tough one).
         walk: int = self.walks[target] if target is not None and target < len(self.walks) else 0
-        if target is not None and (self.respawn_at.get(target, 0) > now + walk
+        # A prize is held: wait for it rather than leave it to the enemy (Mite re-takes 00anvil's gem groups every
+        # 55-80 rounds; we left after each capture and came back 60-120 rounds later, after the enemy).
+        held: bool = (target is not None and target in self.prizes
+                      and self.respawn_at.get(target, 0) <= now + PRIZE_WAIT_ROUNDS)
+        if target is not None and ((self.respawn_at.get(target, 0) > now + walk and not held)
                                    or self.avoid_until.get(target, 0) > now
                                    or claimed.get(target, 0) >= self.party_for(target)):
             target = None
@@ -1430,6 +1493,7 @@ class Bot:
             self.target_round = now
             plan: Optional[map_plan.MapPlan] = map_plan.load()
             best: Optional[int] = max(scores, key=scores.__getitem__) if scores else None
+            best = self.side_trip(best, scores, now)
             if target is None and not self.opened and plan is not None:
                 # First pick of the match: the draft's opening for our slot, if we may farm it.
                 self.opened = True
@@ -1447,15 +1511,91 @@ class Bot:
         farming.write_claim(rank, target)
         return target
 
+    def wait_for_squad(self, me: Champion, target: int, now: int) -> bool:
+        """For a group no party of ours can clear (party_size is None: the monoliths walling in our altar): wait
+        just out of its camps' reach until our squad mates are near, then go in together. Returns True if we waited
+        (or gave the group up) this turn.
+
+        [Mite on 01boss-battle: the whole team goes at the monoliths at once around round 490 and kills them by 532
+        with no deaths. v6 claimed them as a squad but arrived one at a time: 362 of its 484 rounds there had a
+        single attacker, and it died to them 52 times.] Squad mates that never come (dead, gone home) leave us
+        waiting: after RALLY_WAIT turns we give the group up for GIVE_UP_ROUNDS rather than go in alone. Once a
+        camp of the group is awake (a mate is on it, or it is on us) we fight."""
+        if self.camp_layout is None:
+            return False
+        group_tiles: Bitboard = self.camp_layout[1][target][1]
+        camp_tiles: Bitboard = group_tiles & cambc.vision.camp_tiles()
+        if camp_tiles.is_empty() or not (camp_tiles & cambc.vision.awake_camp_tiles()).is_empty():
+            self.rally_turns = 0
+            return False
+        need: int = self.party_for(target)
+        allies: list[Champion] = self.roster()
+        tiles: list[Vec2] = self.group_tiles[target]
+        near: int = 1
+        for rank in farming.other_claims(me, allies).get(target, []):
+            try:
+                spot: Vec2 = allies[rank].position()
+            except cambc.Error:
+                continue  # out of our sight: not here yet
+            if min(distance(spot, tile) for tile in tiles) <= RALLY_RANGE:
+                near += 1
+        if near >= need:
+            self.rally_turns = 0
+            return False
+        self.rally_turns += 1
+        if self.rally_turns > RALLY_WAIT:
+            self.rally_turns = 0
+            self.avoid_until[target] = now + GIVE_UP_ROUNDS
+            self.drop_target()
+            return True
+        reach: Bitboard = cambc.Bitboard()
+        ring: Bitboard = cambc.Bitboard()
+        for tile in camp_tiles.positions():
+            radius: int = UNKNOWN_CAMP_RANGE
+            with contextlib.suppress(cambc.Error):
+                radius = cambc.vision.camp_at(tile).attack_range()
+            reach |= tiles_around(tile, radius)
+            ring |= tiles_around(tile, radius + 1)
+        ring &= ~reach & ~blocked_tiles()
+        self.stuck_turns = 0
+        if ring.is_set(me.position()):
+            return True
+        move_towards_closest(ring, avoid=reach | self.respawn_blockers)
+        return True
+
+    def side_trip(self, best: Optional[int], scores: dict[int, float], now: int) -> Optional[int]:
+        """While the prize we want respawns, a quick group of our own that we can clear, capture and walk back from
+        in time; else ``best``. [Mite on 00anvil: the gold clusters near the gem groups at rounds 4, 5, 13, then
+        64, 68, 76, and the gem groups as each respawns.] The walk back is taken to be as long as the walk there
+        (we decide this standing at the prize)."""
+        if best is None or best not in self.prizes:
+            return best
+        wait: int = self.respawn_at.get(best, 0) - now - (self.walks[best] if best < len(self.walks) else 0)
+        if wait <= SIDE_TRIP_SLACK:
+            return best
+        trip: Optional[int] = None
+        for group, score in scores.items():
+            if group == best or group >= len(self.walks) or self.party_for(group) > 1:
+                continue
+            walk: int = self.walks[group]
+            clear: float = self.group_rewards[group][0] / self.last_damage if self.group_rewards else wait
+            if (self.respawn_at.get(group, 0) <= now + walk
+                    and 2 * walk + clear + farming.CAPTURE_TURNS + SIDE_TRIP_SLACK <= wait
+                    and (trip is None or score > scores[trip])):
+                trip = group
+        return best if trip is None else trip
+
     def party_for(self, group: int) -> int:
         """Champions our target group needs (farming.party_size); 1 before the first scoring. An altar gate takes a
-        full squad even when party_size finds it too tough (see find_altar_gates)."""
+        full squad, and the whole team when party_size finds it too tough (see find_altar_gates)."""
         if group >= len(self.parties):
             return 1
         squad: int = min(farming.MAX_PARTY, max(1, len(self.roster()) - 1))
         party: Optional[int] = self.parties[group]
         if party is None:
-            return squad  # too tough for a party of our damage: only a gate or a teammate's group, with a squad
+            if self.altar_gates and group in self.altar_gates:
+                return len(self.roster())  # the whole team, like Mite at the 01boss-battle monoliths
+            return squad  # too tough for a party of our damage: only a teammate's group, with a squad
         if self.altar_gates and group in self.altar_gates:
             party = max(party, squad)
         return party
@@ -1514,6 +1654,7 @@ class Bot:
             self.group_rewards = [reward_of[mix] for mix in self.group_mix]
             if plan is not None:
                 self.zones, self.late = plan.zones_and_late(count)
+                self.prizes = plan.prizes(count)
             else:
                 self.zones = [map_plan.ZONE_OWN] * count
                 self.late = [farming.C.MONOLITH in kinds for kinds in self.group_kinds]
@@ -1528,6 +1669,7 @@ class Bot:
         ahead: bool = cambc.global_submitted_gems(Team.ALLY) > cambc.global_submitted_gems(Team.ENEMY)
         resets, multiplier = self.kit().damage_profile()
         damage: float = farming.damage_per_turn(me.strength(), me.focus(), resets, multiplier)
+        self.last_damage = damage
         # Groups we can't clear within a few trips home are off the list; Jungle / Durability cut camp damage.
         # Only changes when we buy items, so it is recomputed only then.
         taken: float = self.camp_damage_factor()
@@ -1536,26 +1678,33 @@ class Bot:
         bodies: int = len(self.roster())
         if self.dangers_for != (damage, taken, max_health):
             # Most groups share a camp mix (a lone wolf, a gem cluster...): work each mix out once.
-            by_mix: dict[tuple, tuple[float, Optional[int]]] = {}
-            self.dangers, self.parties = [], []
+            by_mix: dict[tuple, tuple[float, Optional[int], bool]] = {}
+            self.dangers, self.parties, self.lone_risk = [], [], []
             for mix in self.group_mix:
                 if mix not in by_mix:
                     danger: float = taken * farming.damage_taken(mix, damage)
-                    by_mix[mix] = danger, farming.squad_size(mix, farming.party_size(danger, max_health), bodies)
-                danger, party = by_mix[mix]
+                    alone: Optional[int] = farming.party_size(danger, max_health)
+                    by_mix[mix] = danger, farming.squad_size(mix, alone, bodies), alone is None
+                danger, party, risky = by_mix[mix]
+                self.lone_risk.append(risky)
+                if (party is not None and len(self.parties) in self.prizes
+                        and not any(kind in farming.MONSTERS for kind in mix)):
+                    # A prize of clusters goes to whoever clears it first: a big one gets a party that clears it
+                    # fast (00vault: 49 gem clusters). Monster groups keep their squads (squad_size).
+                    party = max(party, farming.prize_party(self.group_rewards[len(self.parties)][0], damage, bodies))
                 self.dangers.append(danger)
                 self.parties.append(party)
             self.dangers_for = (damage, taken, max_health)
         gates: set[int] = self.find_altar_gates() if now >= GATE_ROUND else set()
         scores: dict[int, float] = farming.score_groups(
             self.group_rewards, walks, self.zones, self.late, self.respawn_at, excluded, now, damage, ahead,
-            self.dangers, me.health(), max_health, claimed, self.parties, gates)
+            self.dangers, me.health(), max_health, claimed, self.parties, gates, self.prizes, bodies)
         if not scores and claimed:
             # Nothing we could clear with a party of our own damage: join a group a teammate fights (Mite fights in
             # squads) rather than stand idle [04standing-stones: Heart of Ruin stood still for 1,400 rounds].
             scores = farming.score_groups(
                 self.group_rewards, walks, self.zones, self.late, self.respawn_at, excluded, now, damage, ahead,
-                self.dangers, me.health(), max_health, claimed, self.parties, gates | set(claimed))
+                self.dangers, me.health(), max_health, claimed, self.parties, gates | set(claimed), self.prizes)
         return scores
 
     def walks_fresh(self, now: int) -> bool:

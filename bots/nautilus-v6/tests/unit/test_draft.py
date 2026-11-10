@@ -336,3 +336,70 @@ def test_refused_full_plan_falls_back_to_the_core_plan(monkeypatch: pytest.Monke
     assert len(calls) == 2 and calls[1] < calls[0]
     plan = map_plan.decode(world.draft_memory)
     assert plan is not None and plan.group_count == 5 and plan.group_kinds is None
+
+
+# ---- prizes: rich groups as near the enemy as us (draft.prize_groups)
+
+
+def test_prize_groups_are_rich_quick_groups_in_the_middle() -> None:
+    gem, wolf, elk = int(C.GEM_CLUSTER), int(C.WOLF), int(C.ELK)
+    kinds = [
+        [gem] * 3,       # 0: middle, 3 gem clusters - the richest quick group (00anvil)
+        [gem] * 3,       # 1: just as rich, but in our own third
+        [elk, gem, gem],  # 2: middle and rich, but an elk: a squad target, not a prize
+        [wolf] * 48,     # 3: middle, rich, nothing tougher than a wolf, but far too much health (02the-pack)
+        [gem],           # 4: middle, but a small share of the map's gems
+        [gem] * 49,      # 5: middle, 00vault's cluster vault (5,880 health)
+    ]
+    zones = [ZONE_MIDDLE, ZONE_OWN, ZONE_MIDDLE, ZONE_MIDDLE, ZONE_MIDDLE, ZONE_MIDDLE]
+    late = [False] * len(kinds)
+    assert draft.prize_groups(zones, late, kinds) == {5}  # the vault dwarfs everything else
+    rest = [0, 1, 2, 4]  # without the vault and the wolf pack, the three gem clusters stand out
+    assert draft.prize_groups([zones[i] for i in rest], [False] * 4, [kinds[i] for i in rest]) == {0}
+    assert draft.prize_groups([ZONE_MIDDLE], [False], [kinds[3]]) == set()  # all the gems, but too much health
+    assert draft.prize_groups([ZONE_OWN] * 6, late, kinds) == set()  # nothing both teams reach as fast
+    assert draft.prize_groups([], [], []) == set()
+
+
+def test_a_monolith_is_never_a_prize_nor_counted_in_the_share() -> None:
+    gem, mono = int(C.GEM_CLUSTER), int(C.MONOLITH)
+    kinds = [[gem] * 3, [mono], [gem] * 3]
+    zones = [ZONE_MIDDLE, ZONE_MIDDLE, ZONE_MIDDLE]
+    assert draft.prize_groups(zones, [False, True, False], kinds) == {0, 2}
+
+
+def test_openings_go_to_prizes_first_however_far() -> None:
+    """00anvil: Mite takes the two gem groups next to the altar by rounds 16 and 25, before nearer groups."""
+    gem, gold = int(C.GEM_CLUSTER), int(C.GOLD_CLUSTER)
+    farmable = [0, 1, 2, 3, 4, 5, 6]
+    late = [False] * 7
+    near = [3, 4, 5, 6, 7, 20, 22]
+    rich = [1.0, 0.9, 0.8, 0.7, 0.6, 2.0, 1.5]
+    kinds = [[gold]] * 5 + [[gem] * 3] * 2
+    slots = draft.opening_slots(farmable, late, near, rich, kinds, 3, prizes={5, 6}, healths=[120] * 5 + [360] * 2)
+    assert slots[:2] == [5, 6]
+    assert slots[2] == 0  # one slot is always left for the rest
+    assert draft.opening_slots(farmable, late, near, rich, kinds, 3)[:1] == [0]  # no prizes: nearest richest
+
+
+def test_a_big_prize_of_clusters_gets_a_party_of_openers() -> None:
+    """00vault: 49 gem clusters take ~100 turns alone; the opponents that won there sent four champions."""
+    gem, gold = int(C.GEM_CLUSTER), int(C.GOLD_CLUSTER)
+    slots = draft.opening_slots([0, 1], [False, False], [15, 3], [3.0, 1.0], [[gem] * 49, [gold]], 5,
+                                prizes={0}, healths=[5880, 120])
+    assert slots.count(0) == 4 and slots.count(1) == 1
+
+
+def test_the_plan_marks_prizes_and_opens_on_them() -> None:
+    world = World(width=30, height=5, team_size=3)
+    for y in range(5):
+        world.spawns[0].set(Vec2(0, y))
+        world.spawns[1].set(Vec2(29, y))
+    world.add_camp_group([(14, 2), (15, 2), (16, 2)], kind=C.GEM_CLUSTER)  # 0: middle, three gem clusters
+    world.add_camp_group([(3, 2)], kind=C.WOLF)  # 1: own third
+    world.add_camp_group([(26, 2)], kind=C.GEM_CLUSTER)  # 2: enemy third
+    world.start_draft()
+    plan = drafted_plan(world)
+    assert plan.prizes(3) == {0}
+    assert [plan.prize(i) for i in range(3)] == [True, False, False]
+    assert plan.opening(0) == 0

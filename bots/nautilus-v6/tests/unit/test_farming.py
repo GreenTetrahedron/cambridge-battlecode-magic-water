@@ -519,3 +519,29 @@ def test_an_altar_gate_is_scored_however_tough_and_late() -> None:
                 max_health=1000.0, claimed={}, parties=[None])
     assert farming.score_groups(**args) == {}
     assert set(farming.score_groups(**args, gates={0})) == {0}
+
+
+def test_a_prize_counts_prize_weight_times() -> None:
+    plain = score([5, 5])
+    prized = score([5, 5], prizes={1})
+    assert prized[0] == plain[0]
+    assert prized[1] == pytest.approx(farming.PRIZE_WEIGHT * plain[1])
+
+
+def test_prize_party_clears_a_big_prize_fast_but_leaves_one_champion_free() -> None:
+    assert farming.prize_party(360, 60.0, 4) == 1  # 00anvil's three gem clusters: one champion
+    assert farming.prize_party(2760, 60.0, 6) == 3  # 00the-line's 23 clusters: ~46 turns alone
+    assert farming.prize_party(5880, 60.0, 6) == farming.PRIZE_MAX_PARTY  # 00vault: capped
+    assert farming.prize_party(5880, 60.0, 3) == 2  # never every body
+    assert farming.prize_party(5880, 0.0, 1) == 1
+
+
+def test_a_gate_no_party_can_clear_takes_the_whole_team() -> None:
+    """01boss-battle: Mite goes at the monoliths by its altar with its whole team at once."""
+    rewards = [(20000, 200 + 300 / farming.GOLD_PER_GEM)]
+    args = dict(rewards=rewards, walks=[10], zones=[map_plan.ZONE_MIDDLE], late_only=[True], respawn_at={},
+                excluded=set(), now=300, damage=100.0, ahead=False, dangers=[1e9], health_left=1000.0,
+                max_health=1000.0, parties=[None], gates={0})
+    full = {0: farming.MAX_PARTY}
+    assert farming.score_groups(**args, claimed=full) == {}
+    assert set(farming.score_groups(**args, claimed=full, gate_party=6)) == {0}

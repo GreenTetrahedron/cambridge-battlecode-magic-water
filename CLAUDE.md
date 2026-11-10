@@ -156,6 +156,16 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - v6 walks home instead of recalling when the spawn is no more steps away than the recall takes turns (5; 3 with
     Home): `walkhome-v6-vs-v5` + `walkhome-v5-vs-v6` (the current code) 64 + 69 = 133/256 against v5, median v6 win
     1,107 rounds (1,182 before); recalls started within 5 steps of the spawn ~50 a side over the pool (v5 ~700).
+  - v6 prizes (rich, quick groups in the middle third, held like Mite; `draft.prize_groups`):
+    `prize-final-v6-vs-v5` + `prize-final-v5-vs-v6` 67 + 70 = 137/256 against v5 (gem margin +8.9k over both
+    sides, +5.1k before); on the 17 prize maps v6 takes the prizes 487 times to v5's 299 (355 to 367 before);
+    `prize-final-v6-vs-CB` 119/128
+  - v6 takes even fights (counts itself, needs at least the enemies' health between us and our allies):
+    `fight-final-v6-vs-v5` + `fight-final-v5-vs-v6` 99 + 89 = 188/256 against v5 (inflated: v5 runs from even
+    fights), `fight-final-v6-vs-CB` 123/128; v6 kills 1,488 champions and loses 835 against v5 (1,059 / 996 before)
+  - v6 sends the whole team at an altar gate no party can clear and waits for the squad before going in:
+    `squad-final-v6-vs-v5` + `squad-final-v5-vs-v6` 107 + 86 = 193/256 against v5, `squad-final-v6-vs-CB` 124/128;
+    deaths to camps 2.26 -> 2.01 per 1,000 rounds (01boss-battle 110 -> 50)
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.
@@ -210,6 +220,10 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
 - Camps only reach their own attack range (`camp.attack_range()`: wolf 3, elk 4, golem 4, monolith 5). An awake
   camp near an altar is no reason to wait if an altar tile is out of its reach (04horseshoes).
 - Mirror matches between near-equal bots snowball: the same map can end 1000-300 either way.
+- Never special-case a map by name: find the map *type* from features the draft can see (camp types, walks from
+  both spawns, rewards) so unseen maps get the same behaviour. Map names in comments are evidence only.
+- `vision.champions(team)` can raise "No visible entity of this kind occupies the tile" when a champion on a
+  visible tile died this turn; a champion killed earlier in its own turn reads position (-1, -1).
 - Walks only see camps in sight: a ring of camps looks open where we can't see it (02the-pack), and a champion
   walking there paces between two tiles for ever. A live camp's tile seeds a walk field, so a walk "to the altar"
   stops next to a camp on the altar's ring (01shortcut). A champion can be boxed in by the tiles of the group it

@@ -265,3 +265,97 @@ def test_clears_a_camp_that_walls_off_our_target() -> None:
     assert b.farm_camps() is True
     assert b.target == 1  # the cluster scores best: its walk is measured over terrain only
     assert world.attacks() == [(0, int(wall.camps()[0]))]
+
+
+# ---- prizes (draft.prize_groups): held like Mite holds 00anvil's gem groups
+
+
+def test_waits_next_to_a_respawning_prize() -> None:
+    """After taking a prize, stand next to it (not on it: that blocks the respawn) instead of walking off and
+    leaving it to the enemy, when nothing quick enough fits in the wait."""
+    world = farm_world(me_at=(4, 1), width=30)
+    prize = world.add_camp_group([(3, 1)])
+    world.add_camp_group([(20, 1)])
+    prize.set_respawning(timer=20)
+    b = Bot()
+    b.prizes = {0}
+    trail = walk(world, b, bot.STUCK_TURNS + 3)
+    assert set(trail) == {Vec2(4, 1)}
+    assert b.target == 0
+    assert b.avoid_until.get(0, 0) <= world.round
+
+
+def test_a_plain_group_is_not_waited_for() -> None:
+    world = farm_world(me_at=(4, 1), width=30)
+    world.add_camp_group([(3, 1)]).set_respawning(timer=20)
+    world.add_camp_group([(20, 1)])
+    trail = walk(world, Bot(), 3)
+    assert trail[-1].x > 4
+
+
+def test_takes_a_quick_side_trip_while_the_prize_respawns() -> None:
+    """Mite on 00anvil: the gold clusters near the gem groups between their respawns."""
+    world = farm_world(me_at=(4, 1), width=30)
+    prize = world.add_camp_group([(3, 1)])
+    world.add_camp_group([(7, 1)])  # a quick group three steps away
+    prize.set_respawning(timer=40)
+    b = Bot()
+    b.prizes = {0}
+    b.farm_camps()
+    assert b.target == 1
+
+
+# ---- groups no party can clear (the monoliths walling in our altar): go in together
+
+
+def monolith_lane() -> tuple[World, Bot]:
+    """Me at (0, 1), a teammate far off at (0, 2); a monolith (range 5) at (10, 1) that no party of ours could
+    clear."""
+    world = farm_world(me_at=(0, 1), width=20, height=3)
+    world.vision_radius = 12
+    world.add_ally((0, 2))
+    world.add_camp_group([(10, 1)], hp=20000, kind=bot.farming.C.MONOLITH)
+    b = Bot()
+    b.farm_camps()  # builds the layout (nothing it may farm yet)
+    b.parties, b.lone_risk, b.altar_gates = [None], [True], {0}
+    return world, b
+
+
+def test_alone_waits_out_of_reach_of_a_group_no_party_can_clear() -> None:
+    world, b = monolith_lane()
+    me = world.me_champion()
+    for _ in range(4):
+        world.round += 1
+        world.act_as(me)
+        assert b.wait_for_squad(me, 0, world.round) is True
+    assert me.pos.x == 4  # just out of the monolith's reach (5), and no further
+    assert world.attacks() == []
+
+
+def test_gives_the_group_up_when_the_squad_never_comes() -> None:
+    world, b = monolith_lane()
+    me = world.me_champion()
+    for _ in range(bot.RALLY_WAIT + 1):
+        world.round += 1
+        world.act_as(me)
+        b.wait_for_squad(me, 0, world.round)
+    assert b.avoid_until.get(0, 0) > world.round
+    assert world.attacks() == []
+
+
+def test_goes_in_once_the_whole_team_is_near() -> None:
+    world, b = monolith_lane()
+    me = world.me_champion()
+    mate = next(c for c in world.champions if c is not me)
+    mate.pos = Vec2(3, 1)
+    bot.farming.write_claim(b.roster().index(mate), 0)  # the mate claims the monolith too
+    assert b.party_for(0) == 2  # a gate no party can clear takes the whole team
+    world.act_as(me)
+    assert b.wait_for_squad(me, 0, world.round) is False
+
+
+def test_an_awake_group_is_fought_without_waiting() -> None:
+    world, b = monolith_lane()
+    world.groups[0].camps()[0].awake = True
+    me = world.me_champion()
+    assert b.wait_for_squad(me, 0, world.round) is False
