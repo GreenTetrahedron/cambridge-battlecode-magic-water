@@ -1,7 +1,8 @@
 # Cambridge Battlecode – Magic Water
 
-Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus-v5`**.
-`bots/nautilus-v4` is the previous version, kept unchanged as the opponent to beat (goal: 100+ of 128 maps).
+Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus-v6`** (started 2026-11-10 as a copy of v5).
+`bots/nautilus-v5` is the previous version, kept unchanged as the opponent to beat (goal: 100+ of 128 maps on each
+side); `bots/nautilus-v4` is older and also kept unchanged. Improvements must copy Mite, not exploit v5.
 
 ## Game rules (always loaded)
 
@@ -45,9 +46,9 @@ exploit v4, so the gaps list only Mite behaviour from the two analysis files.
 
 ## Layout
 
-- `bots/nautilus-v5/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
+- `bots/nautilus-v6/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
   catches every exception and prints `bot error: ...`), `bot.py` holds the gameplay logic, plus `draft.py` and `randomness.py`.
-- `bots/nautilus-v5/tests/`: host-side tests (unit / property / integration / contract). They run against a
+- `bots/nautilus-v6/tests/`: host-side tests (unit / property / integration / contract). They run against a
   **fake `cambc`** in `tests/fakes/cambc`, not the real engine.
 - `bots/CB`, `bots/first-bot`: older/reference bots, used as opponents. Not linted.
 - `maps/`: map pool (`*.map26a`). `replays/`: match output (git-ignored).
@@ -58,8 +59,8 @@ exploit v4, so the gaps list only Mite behaviour from the two analysis files.
 The `cambc` CLI lives in the venv (it's not on PATH): `.venv/bin/cambc`. Run from the repo root.
 
 ```bash
-.venv/bin/cambc run nautilus-v5 CB --map 00expanse         # full match, replay goes to replays/
-.venv/bin/cambc run nautilus-v5 CB --map 00expanse --rounds 300 --release   # platform-like build
+.venv/bin/cambc run nautilus-v6 CB --map 00expanse         # full match, replay goes to replays/
+.venv/bin/cambc run nautilus-v6 CB --map 00expanse --rounds 300 --release   # platform-like build
 .venv/bin/cambc view                                        # open the most recent replay
 .venv/bin/cambc bundle / submit                             # package / upload a bot
 ```
@@ -96,6 +97,18 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   (`CAMBC_WASMTIME_CACHE`, default `.cambc/wasmtime-cache`): the full pool takes about 1 minute. A match's cost is
   almost all startup (build + compile), and `cambc run` rebuilds both bots every time; parallel `cambc run`s also
   race on `bots/<name>/.cambc/build/bot.wasm` ("expected at least one module field"). Our bot is always team A.
+- `scripts/scrape_version.py --version N`: downloads every platform match one of our submitted versions played (the
+  platform doesn't tag matches with a version, so it takes the matches created while that version was live, from
+  `cambc submissions list`; `--since`/`--until` override). Saves each match's summary JSON, replay and our bot's
+  stdout to `replays/platform-v<N>/` (with filters: `platform-v<N>-win`, `-loss-tiebreak`, `-tiebreak-gold`...; files
+  already downloaded for that version are hard-linked, not fetched again), plus `index.json` / `matches.csv` (result, side, opponent, drafts, gems,
+  deaths to champions / camps, kills, out-of-fuel turns, bot errors) and prints win rates by side, map, opponent and
+  champion. `--outcome win|loss` and `--tiebreak [gems gold kills side]` (games that reached round 2,000; with no kind,
+  any tiebreak) download and report only those games; the index keeps every match saved so far. The platform
+  never records a draw: games level on gems are decided on gold, kills, then team B. The `tiebreak` column says
+  which tiebreak decided a game (empty when a team reached 1,000 gems); matches with status `error` are listed. Re-runs only fetch new matches (~5 s each). Needs `cambc login`. The first match group after a switch
+  can still be played by the previous submission (v5's first group crashed with v4's altar-lock bug), so each
+  traceback is checked against `bots/nautilus-v<N>/src` and flagged when it doesn't fit (`code_matches`).
 - `replays/analysis-tools/` (git-ignored):
   - `fuel_compare.py BEFORE_DIR AFTER_DIR`: wins, gems, bot errors, out-of-fuel turns, maps that flipped.
   - `replay_actions.py turns|items|dump ...`: reads the action log inside `.repl26a` replays (every move, attack,
@@ -133,6 +146,16 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
     (home at 150 gold alone, `gt1`, 89 + 102); final `v5-squads-vs-v4` + `v4-vs-v5-squads` (+ casts at enemies in
     range and while backing off) 106 + 104 = 210/256; `v5-squads-vs-CB` 121/128 (median 1,122 rounds)
   - `v5-vs-CB`: v5 as committed in c427862 against CB, 115/128
+  - v6 stall fixes (altar walks, break-through, altar gates, trapped and contested captures): `stall-v6-vs-v5` +
+    `stall-v5-vs-v6` 64 + 71 = 135/256 against v5; `stallmaps-*` the 13 stall maps (03fan, 02the-pack,
+    01boss-battle, 01shortcut, 04standing-stones, ...), where v6 never stands still 100+ turns and v5 does 30 times.
+    00reverse-spiral and 00rushbait-v2: the two spawns are one tile apart, and v5 (and CB) stand on their spawns
+    hitting the enemy next door for 2,000 rounds (spawn healing: no deaths, no farming, 0-0). v6 doesn't count an
+    enemy on its own spawn as camping ours and leaves a spawn it is hit on every turn: `spawnfix-pool-v6-vs-v5` +
+    `spawnfix-pool-v5-vs-v6` 63 + 70 = 133/256 against v5; v6 beats CB there 1007-133 and 1015-0.
+  - v6 walks home instead of recalling when the spawn is no more steps away than the recall takes turns (5; 3 with
+    Home): `walkhome-v6-vs-v5` + `walkhome-v5-vs-v6` (the current code) 64 + 69 = 133/256 against v5, median v6 win
+    1,107 rounds (1,182 before); recalls started within 5 steps of the spawn ~50 a side over the pool (v5 ~700).
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.
@@ -187,3 +210,7 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
 - Camps only reach their own attack range (`camp.attack_range()`: wolf 3, elk 4, golem 4, monolith 5). An awake
   camp near an altar is no reason to wait if an altar tile is out of its reach (04horseshoes).
 - Mirror matches between near-equal bots snowball: the same map can end 1000-300 either way.
+- Walks only see camps in sight: a ring of camps looks open where we can't see it (02the-pack), and a champion
+  walking there paces between two tiles for ever. A live camp's tile seeds a walk field, so a walk "to the altar"
+  stops next to a camp on the altar's ring (01shortcut). A champion can be boxed in by the tiles of the group it
+  stands in (a group three wide, or a corner).

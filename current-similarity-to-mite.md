@@ -7,18 +7,20 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 
 | | |
 |---|---|
-| Bot | **nautilus-v5** (`bots/nautilus-v5`) |
-| Code state | commit `c427862` plus the squad changes of 2026-11-10 (not yet committed) |
+| Bot | **nautilus-v6** (`bots/nautilus-v6`): nautilus-v5 plus the stall fixes of 2026-11-10 (see "Stalls") |
+| Code state | commit `4e58424` (v5) plus the v6 stall fixes (not yet committed) |
 | Last updated | 2026-11-10 |
+| vs nautilus-v5 | **64/128 as team A, 69/128 as team B** (133/256; median v6 win 1,107 rounds, 1,182 before walking home; mirror noise is about +-6 a side). On the 13 stall maps v6 never stands still 100+ turns (v5: 30 times) |
 | vs nautilus-v4 | **106/128 as team A, 104/128 as team B** (210/256). Goal: 100+ on each side ✅ |
 | vs CB | 121/128 as team A, median game 1,122 rounds |
-| Replays | `replays/v5-squads-vs-v4`, `replays/v4-vs-v5-squads`, `replays/v5-squads-vs-CB` |
+| Replays | v6: `replays/walkhome-v6-vs-v5`, `replays/walkhome-v5-vs-v6` (full pool), `replays/stallmaps-v6-vs-v5`, `replays/stallmaps-v5-vs-v6` (stall maps). v5: `replays/v5-squads-vs-v4`, `replays/v4-vs-v5-squads`, `replays/v5-squads-vs-CB` |
 
 ## Scorecard
 
 Measured with the scripts in `replays/analysis-tools/farming/` on the replays above, averaged over the 39 Mite
 maps where every side captures (same method as `mite-attack-farming-analysis.md`). "v5 vs CB" and "v5 vs v4"
-are the current code; Mite's numbers are from its 114 ladder wins.
+are v5 (squads); Mite's numbers are from its 114 ladder wins. **Not re-measured since the v6 stall fixes**: they
+change play only where v5 stood still (about 18 of 230 platform games), so most rows should barely move.
 
 | Metric | Mite | v5 vs CB | v5 vs v4 | Verdict |
 |---|---|---|---|---|
@@ -44,7 +46,7 @@ are the current code; Mite's numbers are from its 114 ladder wins.
 | Vesper Vale attack reset on champion-attack turns | 28% | 9% | | behind |
 | Dashes on champion-attack turns (VV / Vendetta / Issac) | 16 / 25 / 17% | 0 / 8 / 2% | | far behind |
 
-## What v5 does like Mite
+## What v6 does like Mite
 
 **Draft** (`draft.py`)
 - Mite's fixed pick list per team size: 5 picks VV, Vendetta, HoR, Marcella, Cassi & Issac; 4 picks without
@@ -77,7 +79,9 @@ are the current code; Mite's numbers are from its 114 ladder wins.
 
 **Going home** (`bot.py` retreat / shopping_trip / is_safe_to_recall)
 - Recall at 45% health, from where we stand unless an enemy within 6 tiles or an awake camp that can reach our
-  tile would cancel it.
+  tile would cancel it. Walk instead when the spawn is no more steps away than the recall takes turns (5, or 3 with
+  a Home emblem): v6 starts ~50 recalls within 5 steps of its spawn over the pool, v5 ~700 (04horseshoes: 1-2 a
+  game against 30-45).
 - Also home to heal and shop with 90+ gold below 75% health.
 
 **Fighting** (`bot.py` fight / fight_casts / passing_casts / retreat_casts, `casting.py`)
@@ -89,7 +93,23 @@ are the current code; Mite's numbers are from its 114 ladder wins.
 
 **Vision**: ward on cooldown, preferring a bush next to the camp we farm.
 
-## Where v5 differs from Mite (next suggested improvements)
+**Stalls** (v6, from `replays/platform-v5`: 18 of 230 v5 games had a champion standing still 150+ turns)
+- Banking: the walk goes to a free tile next to the altar, not to a camp beside it (01shortcut). Camps that ring
+  the altar are cleared (`break_through`, 02the-pack); pacing between tiles counts as stuck, and an altar we can't
+  reach in 5 turns, or whose awake camps don't sleep within 30, is left alone for 60 rounds while we farm.
+- Altar gates: a camp group standing on every free tile next to a home altar (01boss-battle, 02guardians) is a squad
+  target from round 300 whatever its toughness or zone, one group per altar. Like Mite, which clears the
+  01boss-battle monoliths with its team around rounds 530-600 and then banks.
+- Farming: camps that wall off our target are cleared (03fan); a champion boxed in by a respawning group's own tiles
+  walks across them (04standing-stones); a capture that hasn't finished in 12 turns is contested and given up
+  (01yellow-brick-road); a champion with nothing it can clear joins a group a teammate claimed.
+- Spawns that touch (00reverse-spiral, 00rushbait-v2): an enemy on its own spawn isn't a camper or a fight (it heals
+  every turn and we can't step there), and a champion hit on our spawn every turn steps out of reach on the spawn or,
+  above 45% health, goes out. v5 stood on its spawn trading hits for 2,000 rounds (0-0); v6 farms.
+- Tried and reverted: monoliths "when not behind" instead of "when ahead". At 0-0 it sent v6 at the 03homonoliths
+  monoliths (68-143k camp damage, no gems) and lost the gold tiebreak; Mite also leaves them (0-0 there).
+
+## Where v6 differs from Mite (next suggested improvements)
 
 In rough order of expected gain. Each one is Mite behaviour from the analysis files, not a tweak aimed at v4.
 
