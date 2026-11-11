@@ -7,20 +7,22 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 
 | | |
 |---|---|
-| Bot | **nautilus-v6** (`bots/nautilus-v6`): nautilus-v5 plus the stall fixes, prize groups, even fights, whole-team gates and safer retreats of 2026-11-10 (see "Stalls", "Prizes", "Fighting", "Going home") |
-| Code state | commit `145de9f` (v6: stall fixes, prizes, fights, gate squads) plus the safer retreats (not yet committed) |
-| Last updated | 2026-11-10 |
-| vs nautilus-v5 | **95/128 as team A, 96/128 as team B** (191/256, gem margin summed over both sides +58k; 193/256 and +55k before safer retreats, 188/256 before whole-team gates, 137/256 and +8.9k before even fights, 133/256 before prizes; mirror noise is about +-6 a side). Inflated: v5 still runs from even fights, which v6 punishes. On the 13 stall maps v6 never stands still 100+ turns (v5: 30 times) |
-| vs nautilus-v4 | **106/128 as team A, 104/128 as team B** (210/256). Goal: 100+ on each side ✅ |
-| vs CB | v6: 124/128 as team A (`replays/retreat-final-v6-vs-CB`; 123 before whole-team gates, 119 before even fights); v5: 121/128 |
-| Replays | v6: `replays/retreat-final-v6-vs-v5`, `replays/retreat-final-v5-vs-v6` (full pool, current code), `replays/squad-final-*` (before safer retreats), `replays/fight-final-*` (before whole-team gates), `replays/prize-final-*` (before even fights), `replays/walkhome-*` (before prizes), `replays/stallmaps-v6-vs-v5`, `replays/stallmaps-v5-vs-v6` (stall maps). v5: `replays/v5-squads-vs-v4`, `replays/v4-vs-v5-squads`, `replays/v5-squads-vs-CB` |
+| Bot | **nautilus-v7** (`bots/nautilus-v7`): nautilus-v6 plus the changes of 2026-11-11 from v6's 491 platform games (see "v7: inefficiencies from v6's platform games") |
+| Code state | not committed yet (v6 is commit `9fd24c7`; v7 is in the working tree) |
+| Last updated | 2026-11-11 |
+| vs nautilus-v6 | **84/128 as team A, 78/128 as team B** (162/256, gem margin summed over both sides +35.9k; v6 against itself is 128 and 0). Before the ranged gap-close: 159/256, +29.6k; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
+| vs nautilus-v5 | **115/128 as team A, 107/128 as team B** (222/256, gem margin +85.9k; before the gap-close 204/256, +71.6k; v6: 191/256, +58k) |
+| vs CB | 122/128 as team A (v6: 124; between 121 and 125 across v7's variants) |
+| Platform (v6, 491 games, 2026-11-10/11) | ranked 236 wins, 141 losses; unranked 46 wins, 68 losses (several far stronger teams) |
+| Replays | v7: `replays/v7-final-v7-vs-v6`, `v7-final-v6-vs-v7`, `v7-final-v7-vs-v5`, `v7-final-v5-vs-v7`, `v7-final-v7-vs-CB` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
 
 ## Scorecard
 
 Measured with the scripts in `replays/analysis-tools/farming/` on the replays above, averaged over the 39 Mite
 maps where every side captures (same method as `mite-attack-farming-analysis.md`). "v5 vs CB" and "v5 vs v4"
-are v5 (squads); Mite's numbers are from its 114 ladder wins. **Not re-measured since the v6 stall fixes**: they
-change play only where v5 stood still (about 18 of 230 platform games), so most rows should barely move.
+are v5 (squads); Mite's numbers are from its 114 ladder wins. **Not re-measured since the v6 stall fixes, nor for
+v7** (v7 changes the order camps are hit in and how we back off, so "camp damage taken", "deaths to camps" and the
+champion-fight rows should have moved).
 
 | Metric | Mite | v5 vs CB | v5 vs v4 | Verdict |
 |---|---|---|---|---|
@@ -46,7 +48,7 @@ change play only where v5 stood still (about 18 of 230 platform games), so most 
 | Vesper Vale attack reset on champion-attack turns | 28% | 9% | | behind |
 | Dashes on champion-attack turns (VV / Vendetta / Issac) | 16 / 25 / 17% | 0 / 8 / 2% | | far behind |
 
-## What v6 does like Mite
+## What v7 does like Mite
 
 **Draft** (`draft.py`)
 - Mite's fixed pick list per team size: 5 picks VV, Vendetta, HoR, Marcella, Cassi & Issac; 4 picks without
@@ -152,7 +154,80 @@ change play only where v5 stood still (about 18 of 230 platform games), so most 
   took more of them but lost gold (-15%) and lives, and wins went 41/82 -> 36/82 on those maps. Prize weight off
   (openings and holding only): no change from before.
 
-## Where v6 differs from Mite (next suggested improvements)
+## v7: inefficiencies from v6's platform games
+
+From `replays/platform-v6-*` (491 games). What the losses have in common is fights, not farming: at round 200 both
+sides have collected the same gems (121 against 124), but over a lost game v6 takes 3,084 champion damage per 100
+rounds and deals 1,607, dies to champions 10.9 times per 1,000 rounds (opponents 4.4) and is dead 14% of the time.
+42% of its deaths to champions came without one hit back in the last 8 turns (opponents 29%), 28% when it was not
+even outnumbered. Kept in v7 (each is wasteful against any opponent, none is aimed at a map or a team):
+
+- **A melee champion backing off swings first, then steps** (`Bot.back_off`). v6 stepped first, so the enemy next
+  to it was out of reach: our melee hit on 62% of their turns next to an enemy, the opponents' on 72%. On the
+  platform a champion that stepped home with an enemy within two tiles took as much damage over the next 12 rounds
+  as one that hit it (411 against 487) and dealt 137 against 468.
+- **The walk home goes around enemies, not through them**: tiles next to an enemy are walls for it, then the step
+  that gets furthest from them, then the plain walk. v6 took the shortest walk to the spawn, through the enemy
+  team when it stood in between (02arena: Vesper Vale dashed into three enemies).
+- **Monsters before clusters** (`Bot.camp_key`, `Bot.fighters`, `farming.damage_taken`). v6 hit the weakest camp
+  first, i.e. a mixed group's 120-health clusters, while its wolves and elk kept hitting us; its damage spells went
+  on clusters too. Now the monsters die first, we walk up to a monster and leave sleeping clusters alone on the
+  way, and the scoring counts the damage that way.
+- **Herds** (`farming.jackpots`, `Bot.herds`): a group holding 30% or more of the gems we can reach that no party
+  of three can clear, and whose camps together hit for at most 360, is a whole-team target from round 500, with
+  the altar-gate machinery (rally out of reach, go in together). 00stampede: one herd is every gem on the map;
+  v6 took it once or never before round 1,400 (0-354 gems in three platform losses, opponents from round
+  711-864). v7 locally: 4-6 times a game from round 617-1254; 00pilgrimage 7-8 times from round 566-784.
+- **The last rounds** (`choose_altar`): any bag goes to the altar while the trip still fits before round 2,000.
+  Two of v6's 22 tiebreak losses had more gems in our bags than the gap (04wheel 912-924 with 23 carried).
+- **Ranged gap-close** (`Bot.close_in`, from 20 Mite games read turn by turn, see
+  `mite-attack-farming-analysis.md` section 10): a ranged champion with its target one or two tiles out of range
+  steps in and resets (the reset gives back the attack the walk used) or dashes in (a dash is no walk), and
+  shoots in the same turn, at champions and at camps. Mite's Vesper Vale does it on 28% of her turns hitting a
+  champion and deals 71 damage per turn near an enemy; v7's dealt 40 and never closed a gap, now 52 with 18% of
+  such turns. 162/256 against v6 (159), 222/256 against v5 (204), deaths to champions 1,141 -> 950 against v5.
+- **Dead in our own turn**: a damaging stun on a Ren can kill us before the rest of the turn; `blocked_tiles`,
+  `farm_camps` and `deposit` no longer raise on a champion at (-1, -1) (one "bot error" turn in two pools).
+- `wait_for_squad` never waits for dead squad mates.
+
+Tried and dropped (v6 + CB + v5 wins over the five pools; the build before the gap-close scored 159 + 123 + 204 = 486,
+with it 162 + 122 + 222 = 506):
+- Fighting on below the recall line when the fight looked ours by health times damage: 125/256 against v6, deaths
+  to champions 1,723 -> 2,481. Fighting when the walk home looked hopeless: 85% of retreats on the platform
+  survive, so nearly every retreat became a last stand. With the engage rule by health times damage as well:
+  96/256.
+- Engage by summed health times summed damage instead of heads and health: 139/256 against v6 (152 without).
+- Idle champions helping a teammate's full group (no claim, no capture): 162/256 against 167, and it only
+  triggers on a handful of maps. adgato-gemcombat4 has three reachable groups for six champions: the idle time
+  there (30-56% of turns) is waiting for respawns, and helping did not raise the capture count.
+- Counting every 30% group more (1 + 3 x share), with a party as big as its share of the team: no gain over 512
+  games (41 -> 41 and 57 -> 55 wins on the 34 maps it touches), and wild swings (00vault 1092-367 became 12-1126).
+- Shop: the top platform teams buy 58% Strength shards (mostly Bruiser of Strength), we buy 48% Health (Mite's
+  build). Locally a Strength stack for Vesper Vale, Vendetta and Issac after the build order scores 156 + 122 +
+  211 = 489 (no change), and the top teams' short order (first emblem, Bruiser of the main stat, Durability of
+  Health, Monster, then Bruiser of Strength) 153 + 121 + 191 = 465 with more deaths to camps. Left as it was.
+
+Checked and fine:
+- **Map types.** The draft's picks match Mite's own draft on all 42 maps where we have a Mite win; both sides
+  always get the same type, emblem and a home altar; the biggest plan is 595 of 1,024 bytes (04gem-caverns).
+  The one rule resting on little evidence is the 3-pick "busy arena" (Vesper Vale, Heart of Ruin, Cassi & Issac):
+  Mite did it on three maps, the rule picks eleven, and it is our weakest draft on the platform (21-20, the pair
+  dies 4.7 times a game there; 0-4 on 04plaza and 01broken_curve).
+- Cassi & Issac die as often for the opponents who draft them (2.4 pair deaths a game against our 2.4).
+- Walking back and forth: we step back onto the tile we just left on 1.5% of turns, opponents on 3.2%.
+- How grouped a team walks does not tell who beats us (the teams that beat us every time are alone on 22% to
+  54% of their turns; we are on 40%).
+
+Still open, from the same games:
+- The fights themselves. Next to an enemy, opponents deal 77 damage a turn and take 52; we deal 59 and take 69.
+- 33% of our deaths to champions in lost games are within 10 tiles of our own spawn (opponents' 10%): champions
+  walking home hurt into enemies waiting there, and leaving one at a time.
+- Contested jackpots (01elk-arena, 00fragment, 00vault, 00the-line: one or two middle groups hold 40-100% of
+  the gems): whoever wins the first fights there holds them all game.
+- Groups reachable only by a dash or a teleport crystal (adgato-gemcombat4's pocket: one opponent took it 11
+  times; 01islands has 38 such groups). Hops are still switched off.
+
+## Where v7 differs from Mite (next suggested improvements)
 
 In rough order of expected gain. Each one is Mite behaviour from the analysis files, not a tweak aimed at v4.
 
@@ -162,6 +237,25 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
    against 109: later than the old one-claim v5 (106), so the paired openings are slow to start. Look at where
    the standing and walking go (`legs.py`, `waste.py`) before changing anything; Mite's squads form without
    costing it captures.
+   Re-measured on v6 (`table1.py` / `legs.py` / `legdist.py` on `retreat-final`, Mite's 42 maps; Mite / v6 vs CB /
+   v6 vs v5): captures per 100 rounds 9.0 / 6.5 / 5.8; walking turns per capture 41.6 / 64.2 / 71.6; camp-attack
+   turns per capture 17.4 / 22.3 / 22.4; standing at camps per capture 7.3 / 10.9 / 11.7, on our spawn 1.1 / 3.0
+   / 2.9. The biggest single piece is the walk from the spawn to a camp: 14.2 / 27.8 / 31.2 walking turns per
+   capture. The groups are not further away (shortest walk quartiles 10/16/24 tiles for both), but a v6 leg takes
+   26-28 turns against 15.8, and 17-21% of v6's legs stop for 4+ turns and then walk on somewhere else (Mite 4%).
+   Instrumented (a debug copy over the pool): the main standing is next to a target that is still respawning
+   (3.8% of alive turns; 60% of the time we knew when we chose it, 40% we found out on arrival); after 5 such
+   turns `farm_camps` counts the champion as stuck, bans the group for 20 rounds and it walks elsewhere.
+   `choose_target` also drops such a target every turn and re-scores (31,000 drops over the pool, 12,000 onto
+   another group).
+   Tried and dropped (wins both sides against v5, before: 191/256, gem margin +58k, CB 124/128):
+   - keep the target unless its respawn turns out later than we knew: 183/256, +49k; walking per capture unchanged.
+   - wait next to any respawning target (respawn within 60 rounds) instead of giving up after 5 turns: 139/256.
+   - the same plus quick side trips while it respawns: 147/256.
+   - never pick a group we would have to wait more than 4 turns at (prizes excepted): 186/256, +52k, CB 123.
+   So the 5-turn give-up is not the problem to fix on its own. Untried: sharing captures between teammates (2 spare
+   shared-memory bytes) so nobody walks to a group a teammate just took (the 40% found out on arrival, about 1.6%
+   of alive turns); Mite's own rule for which group to visit next is not known from the replays.
 2. **Squads don't cut camp damage yet.** 375 damage taken per 1,000 dealt against Mite's 221, and 2.5 deaths to
    camps per 1,000 rounds against 0.77 (v6 now: 1.34 against v5 locally, 1.03 against CB, after stepping out of
    camp reach to recall, see "Going home"). Mite's ranged champions stand behind a melee one (section 7: Cassi is hit
@@ -185,6 +279,15 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
    also fewer (0.82 against 1.07 per 100 champion-rounds) and later (80% with over 55% health missing, Mite 53%).
    Not done from section 9 item 6: Mite's trick of starting a recall at the end of every turn and cancelling it
    at the start of the next. (Going home for gold alone at 150 measured no better and was left out.)
+   Re-measured on v6 (per champion, median game; Mite / v6 against v5 / v6 against CB): gold earned by round 200
+   175 / 113-121 / 125, spent 151 / 66-75 / 78; emblems by round 200 0.80 / 0.29-0.32 / 0.37; first emblem round
+   210 / 308-333 / 283. On Mite's maps Mite comes home with a median 53 gold and 10-21% of its visits healthy
+   (<25% missing) with 60+ gold; v6 with 20 gold and 1-3% such visits. So most of the gap is gold earned (about
+   70% of Mite's: item 1), the rest is shopping later.
+   Tried and dropped: also go home when the gold on hand finishes the emblem being built (Mite: "home when the gold
+   finishes an emblem", section 9 item 6). Spending by round 200 rose to 90-106, emblems to 0.44-0.52, the first
+   emblem came 35-45 rounds sooner, but wins went 191 -> 188/256 (gem margin +58k -> +55k) and CB 124 -> 123: no
+   gain worth leaving the current behaviour for.
 5. **Champion fights.** (Even fights are now taken, see "Fighting".) We outnumber the enemy in 42-44% of contact
    turns (Mite 62%; v6 against v5 locally 49%): numbers come from squads, not the fight rule. Half our deaths to
    champions are still without hitting back, most of them Cassi and Issac (linked deaths, the two farm apart; Mite
@@ -210,3 +313,21 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
 - Behaviour: the scripts in `replays/analysis-tools/farming/` (`table1.py`, `legs.py`, `visits.py`,
   `respawn.py`, `pvp.py`, `casts.py`, `capturer.py`, `party.py`). Point the folder names at the new replays and
   use new cache names (they cache `*.pkl` next to the scripts).
+
+## Lost replays (2026-11-11)
+
+A mistyped shell loop deleted `replays/` (git-ignored, no backup). Gone: `platform-v5`, `platform-v6-*`,
+`mite-wins`, every reference run listed in `CLAUDE.md` before v7, the map layouts and the per-table scripts of
+`replays/analysis-tools/farming` (`table1.py`, `legs.py`, `visits.py`, `respawn.py`, `pvp.py`, `casts.py`,
+`capturer.py`, `party.py`, `waste.py`, `compare.py`...). The numbers quoted in this file and in the analysis files
+were measured before that and stand; they can't be re-derived until the data is back.
+
+Restored or re-made: `replay_actions.py`, `farming/track.py`, `farming/campmap.py` (from the session transcript),
+the v7 reference pools, and `replays/analysis-tools/v7/` (the scripts and cached results behind the v7 analysis:
+`feat7.py`, `deathwin.py`, `contact.py`, `flee.py`, `mite20.py`, `m1.py`-`m8.py`, `ev.py`, `*.pkl`).
+
+To get the rest back: `scripts/scrape_version.py --version 6` (and `5`) and
+`scripts/scrape_wins.py --team ee83f5e5-bcad-4923-86b4-b79ea6083d2e --out replays/mite-wins` download the
+platform games again if the platform still serves them; the local runs are deterministic and can be re-run with
+`scripts/run_matches.py`; the layouts need the throwaway draft bot that prints `ROW` / `CAMP` lines
+(see `farming/track.py`).

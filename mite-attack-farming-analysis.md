@@ -379,3 +379,48 @@ numbers in fights and the gold funnel. Items 4 and 5 are independent of it and s
 - Why Mite's champions end up together is not visible either (a shared target, a leader, or the draft
   plan). The logs show that they do, not how it is decided.
 - Mite sets a turn priority for its champions many times a game. What it encodes was not worked out.
+
+
+## 10. Twenty games turn by turn: the order of actions inside a turn (2026-11-11)
+
+Twenty Mite wins on twenty maps (00dunes, 00eight, 00lost-world, 00quarry, 00reverse-spiral, 00road-of-riches,
+01concentrated-wealth, 01hooks, 01starfish, 02arena, 02the-pond, 03colosseum, 03membrane, 04bridges, 04compass,
+04wilds, 01corridors, 00anvil, 04keyhole, 01shortcut), every turn's actions in order, against v7 on the same
+maps. `m` walk, `A` hit a champion, `a` hit a camp, `d` dash, `s` attack reset or shield, `c` targeted spell.
+
+**Every turn ends with a recall and starts by cancelling it** (`x ... r`), fights included.
+
+**Vesper Vale closes the gap and still shoots.** A ranged champion's walk uses its attack, but a dash is not a walk
+and an attack reset gives the attack back:
+
+| Vesper Vale, turns hitting a champion | Mite | v7 before | v7 with `close_in` |
+|---|---|---|---|
+| stand and shoot (`A`) | 58% | 75% | 66% |
+| shoot, reset, shoot (`AsA`) | 12% | 24% | 16% |
+| dash in, shoot (`dA`: from 5 or 4 tiles to 3) | 14% | 0% | 11% |
+| walk in, reset, shoot (`msA`: from 4 tiles to 3) | 14% | 0% | 7% |
+| damage dealt / taken per turn with an enemy within 5 tiles | 71 / 26 | 40 / 31 | 52 / 20 |
+
+Against camps the same: `msa` 6% and `da` 4% of her camp-attack turns (v7 before: 0 and 0; now 5% and 3%). With an
+enemy at exactly 4 tiles Mite's Vesper Vale hits on 21% of turns, v7's did on 2%. With an enemy next to her she
+stands and shoots on 49% of turns and steps away on 24% (v7: 40% and 41%); Cassi is the opposite (steps away 52%).
+
+**Melee: hit, then step.** With an enemy next to them Mite's melee champions hit on 85-89% of turns: `A` 24%,
+walk-then-hit 20%, hit-then-walk 17% (the step is away: distance 1 to 2 on 75-85% of them), `mAsA` 8-14%. They
+chase for as long as it takes: on 00quarry Vendetta follows a Marcella for eight rounds along the map edge, `mA`
+or `mAsA` every turn, kills her and turns on the next enemy. v7 (after `back_off`) is close: 80-84%.
+
+**Heart of Ruin** opens with the dash onto the target (`dA`, `mdA` from 4-5 tiles) and uses `Ad` to land on
+another tile next to the same target for the landing damage; one landing did 590-603 damage in the 00quarry fight
+(focus items and the missing-health bonus).
+
+**Focus fire.** In rounds where two or more Mite champions hit champions, 77% of the rounds have them all on one
+target (v7: 62%).
+
+**Camps.** Melee always at distance 1, ranged at 3 on 81-86% of hits (v7 the same). In mixed groups Mite does
+*not* clear monsters first: 21% of its hits there are on clusters while a monster is still being fought (v6 6%,
+v7 15%): squad mates split, one on the clusters. After hitting a monster a melee champion's step most often keeps
+it next to the monster (1 -> 1) or goes onto a dead camp's tile (1 -> 0).
+
+Scripts: `replays/analysis-tools/v7/mite20.py` and `m1.py`-`m8.py` (they need `replays/mite-wins` and the map
+layouts, both lost on 2026-11-11: see `current-similarity-to-mite.md`).

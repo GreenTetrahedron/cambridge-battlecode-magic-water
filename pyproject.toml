@@ -1,7 +1,7 @@
 # Dev tooling only. The bots themselves are built by `cambc` from bots/<name>/src.
 
 [tool.pytest.ini_options]
-testpaths = ["bots/nautilus-v6/tests"]
+testpaths = ["bots/nautilus-v7/tests"]
 addopts = ["-ra", "--strict-markers"]
 markers = [
     "engine: needs the real cambc engine (skipped unless pytest is run with --engine)",
@@ -11,7 +11,7 @@ xfail_strict = true
 # From the repo root:  .venv/bin/python -m pytest --cov --cov-report=term-missing
 [tool.coverage.run]
 branch = true
-source = ["bots/nautilus-v6/src"]
+source = ["bots/nautilus-v7/src"]
 omit = ["*/tests/*"]
 
 [tool.coverage.report]
@@ -25,7 +25,7 @@ exclude_also = [
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-extend-exclude = ["sdk", ".venv", "bots/nautilus-v6/tests/contract/probe_bot", "bots/CB", "bots/first-bot", "bots/nautilus-v4", "bots/nautilus-v5", "bots/vicsert", "bots/learning-api-bot"]
+extend-exclude = ["sdk", ".venv", "bots/nautilus-v7/tests/contract/probe_bot", "bots/CB", "bots/first-bot", "bots/nautilus-v4", "bots/nautilus-v5", "bots/nautilus-v6", "bots/vicsert", "bots/learning-api-bot"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -38,12 +38,12 @@ known-first-party = ["bot", "casting", "consumables", "draft", "farming", "map_p
 
 [tool.ruff.lint.per-file-ignores]
 # The fake mirrors the engine API, so it shadows builtins and keeps engine-style signatures.
-"bots/nautilus-v6/tests/fakes/**" = ["A", "B", "E501", "UP007"]
-"bots/nautilus-v6/tests/conftest.py" = ["E402"]
+"bots/nautilus-v7/tests/fakes/**" = ["A", "B", "E501", "UP007"]
+"bots/nautilus-v7/tests/conftest.py" = ["E402"]
 
 [tool.pyright]
-include = ["bots/nautilus-v6/src", "bots/nautilus-v6/tests"]
-extraPaths = ["bots/nautilus-v6/src", "bots/nautilus-v6/tests", "bots/nautilus-v6/tests/fakes"]
-exclude = ["bots/nautilus-v6/tests/contract/probe_bot", "**/__pycache__"]
+include = ["bots/nautilus-v7/src", "bots/nautilus-v7/tests"]
+extraPaths = ["bots/nautilus-v7/src", "bots/nautilus-v7/tests", "bots/nautilus-v7/tests/fakes"]
+exclude = ["bots/nautilus-v7/tests/contract/probe_bot", "**/__pycache__"]
 pythonVersion = "3.13"
 typeCheckingMode = "basic"

@@ -1,8 +1,9 @@
 # Cambridge Battlecode – Magic Water
 
-Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus-v6`** (started 2026-11-10 as a copy of v5).
-`bots/nautilus-v5` is the previous version, kept unchanged as the opponent to beat (goal: 100+ of 128 maps on each
-side); `bots/nautilus-v4` is older and also kept unchanged. Improvements must copy Mite, not exploit v5.
+Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus-v7`** (started 2026-11-11 as a copy of v6).
+`bots/nautilus-v6` is the previous version (live on the platform as submission v6), kept unchanged as the opponent
+to beat; `bots/nautilus-v5` and `bots/nautilus-v4` are older and also kept unchanged. Improvements must copy Mite or
+remove an inefficiency seen in our own platform games (wasted turns, free hits given away), not exploit one opponent.
 
 ## Game rules (always loaded)
 
@@ -46,9 +47,9 @@ exploit v4, so the gaps list only Mite behaviour from the two analysis files.
 
 ## Layout
 
-- `bots/nautilus-v6/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
+- `bots/nautilus-v7/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
   catches every exception and prints `bot error: ...`), `bot.py` holds the gameplay logic, plus `draft.py` and `randomness.py`.
-- `bots/nautilus-v6/tests/`: host-side tests (unit / property / integration / contract). They run against a
+- `bots/nautilus-v7/tests/`: host-side tests (unit / property / integration / contract). They run against a
   **fake `cambc`** in `tests/fakes/cambc`, not the real engine.
 - `bots/CB`, `bots/first-bot`: older/reference bots, used as opponents. Not linted.
 - `maps/`: map pool (`*.map26a`). `replays/`: match output (git-ignored).
@@ -59,8 +60,8 @@ exploit v4, so the gaps list only Mite behaviour from the two analysis files.
 The `cambc` CLI lives in the venv (it's not on PATH): `.venv/bin/cambc`. Run from the repo root.
 
 ```bash
-.venv/bin/cambc run nautilus-v6 CB --map 00expanse         # full match, replay goes to replays/
-.venv/bin/cambc run nautilus-v6 CB --map 00expanse --rounds 300 --release   # platform-like build
+.venv/bin/cambc run nautilus-v7 CB --map 00expanse         # full match, replay goes to replays/
+.venv/bin/cambc run nautilus-v7 CB --map 00expanse --rounds 300 --release   # platform-like build
 .venv/bin/cambc view                                        # open the most recent replay
 .venv/bin/cambc bundle / submit                             # package / upload a bot
 ```
@@ -169,6 +170,14 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - v6 steps out of awake camps' reach before recalling when no enemy is near: `retreat-final-v6-vs-v5` +
     `retreat-final-v5-vs-v6` 95 + 96 = 191/256 (gem margin +58k), `retreat-final-v6-vs-CB` 124/128; deaths to camps
     2.01 -> 1.34 per 1,000 rounds (CB 1.03); Cassi & Issac deaths to camps 0.66-0.81 -> 0.36-0.47 a game
+  - v7 (melee swings before stepping back, walks home around enemies, monsters before clusters, herds as
+    whole-team targets, banking before round 2,000, ranged gap-close): `v7-final-v7-vs-v6` + `v7-final-v6-vs-v7`
+    84 + 78 = 162/256 against v6, `v7-final-v7-vs-v5` + `v7-final-v5-vs-v7` 115 + 107 = 222/256 against v5
+    (v6: 191), `v7-final-v7-vs-CB` 122/128. v6 against itself: team A wins 77/128.
+  - **Only the `v7-final-*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
+    listed here, `platform-v5`, `platform-v6-*`, `mite-wins`, the layouts and most of `analysis-tools/farming`
+    are gone until re-downloaded / re-run (see "Lost replays" in `current-similarity-to-mite.md`).
+    `replays/analysis-tools/v7/` holds the scripts and cached results of the v7 analysis.
   - `nautilus-vs-CB-mite-maps`: the 5 Mite maps; `error-maps-*`: crash investigations
 - `replays/mite-wins/*.json`: 115 Mite wins, named by match id. Match to a map by `match.mapHash`; Mite's team is
   `match.outcome`.
@@ -222,7 +231,16 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   `is_teleporting()` for three turns, when every action raises. A draft bot can't call `camp.position()`.
 - Camps only reach their own attack range (`camp.attack_range()`: wolf 3, elk 4, golem 4, monolith 5). An awake
   camp near an altar is no reason to wait if an altar tile is out of its reach (04horseshoes).
-- Mirror matches between near-equal bots snowball: the same map can end 1000-300 either way.
+- Mirror matches between near-equal bots snowball: the same map can end 1000-300 either way. The same logic
+  scored 167 and then 155 of 256 against v6 after a change that only moved fuel use: judge a change on several
+  opponents (v6, v5 and CB, about 6 minutes for the five pools) and on what it was built to change.
+- A cast can kill us in our own turn (a damaging stun on a Ren retaliates): afterwards `me.position()` is
+  (-1, -1) and `Bitboard.set` / `is_set` on it raise "Invalid metadata". Check before going on with the turn.
+- A ranged champion's walk uses its basic attack, but a dash is not a walk (dash, then attack works) and an
+  attack reset after the walk gives the attack back (walk, reset, attack works): `Bot.close_in`.
+- Shell: zsh does not split `$var` into words. A loop like `set -- $pair; rm -rf dir/$2` runs `rm -rf dir/`.
+  Never build an `rm -rf` path from a variable without checking it is non-empty.
+- `vision.camp_tiles()` holds live camps only; a dead camp leaves its tile free until the group is captured.
 - Never special-case a map by name: find the map *type* from features the draft can see (camp types, walks from
   both spawns, rewards) so unseen maps get the same behaviour. Map names in comments are evidence only.
 - `vision.champions(team)` can raise "No visible entity of this kind occupies the tile" when a champion on a
