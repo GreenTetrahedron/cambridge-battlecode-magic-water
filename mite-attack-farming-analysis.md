@@ -388,7 +388,10 @@ Twenty Mite wins on twenty maps (00dunes, 00eight, 00lost-world, 00quarry, 00rev
 04wilds, 01corridors, 00anvil, 04keyhole, 01shortcut), every turn's actions in order, against v7 on the same
 maps. `m` walk, `A` hit a champion, `a` hit a camp, `d` dash, `s` attack reset or shield, `c` targeted spell.
 
-**Every turn ends with a recall and starts by cancelling it** (`x ... r`), fights included.
+**Every turn ends with a recall and starts by cancelling it** (`x ... r`), fights included. The gain: a recall
+started after the turn's moves and hits ticks at that turn's end, so when the champion does want to go home next
+turn it keeps the recall and lands a turn sooner, having lost no action. v7 now does it when no enemy is within 6
+tiles and no awake camp reaches it (`Bot.start_pre_recall`): 78% of its recalls start this way.
 
 **Vesper Vale closes the gap and still shoots.** A ranged champion's walk uses its attack, but a dash is not a walk
 and an attack reset gives the attack back:
@@ -415,7 +418,8 @@ another tile next to the same target for the landing damage; one landing did 590
 (focus items and the missing-health bonus).
 
 **Focus fire.** In rounds where two or more Mite champions hit champions, 77% of the rounds have them all on one
-target (v7: 62%).
+target (v7: 62%; 67-68% on the full local pools). v7 now marks the enemy it hits in shared memory and the others
+hit it first when in range: 69% against v6, 74% against v5 (`replays/analysis-tools/v7/focus.py`).
 
 **Camps.** Melee always at distance 1, ranged at 3 on 81-86% of hits (v7 the same). In mixed groups Mite does
 *not* clear monsters first: 21% of its hits there are on clusters while a monster is still being fought (v6 6%,

@@ -1169,6 +1169,13 @@ class Champion(Unit):
         self._world.actions.append(("cancel_submit", self.id))
         self.submitting = False
 
+    def cancel_recall(self) -> None:
+        self._require_self()
+        if not self.recalling:
+            raise Error(45, "Not recalling.")
+        self._world.actions.append(("cancel_recall", self.id))
+        self.recalling = False
+
     def recall(self) -> None:
         self._require_self()
         if self.recalling or self.submitting or self.stunned or not self.alive:

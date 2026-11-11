@@ -79,6 +79,17 @@ REACH_RADIUS: int = 6                 # only enemies this close count at all: th
 FIGHT_HEALTH: float = 0.5             # only champions with at least this share of health count / start a fight
 CHASE_RANGE: int = 4                  # never chase an enemy further away than this (it pulls us into its team)
 CHASE_SHARE: float = 2 / 3            # never chase onto tiles in the enemy third
+# Focus fire (mite-attack-farming-analysis.md section 10: in rounds where two or more Mite champions hit
+# champions, 77% have them all on one target). The champion that hits an enemy marks it in shared memory and the
+# others hit it too when it is in their range. One byte: enemy id + 1 (low 4 bits) and the round (high 4 bits).
+FOCUS_BYTE: int = 7                   # shared memory (bytes 0-5 are farming claims, 6 the hop flag)
+FOCUS_FRESH: int = 1                  # a mark this many rounds old still counts (our turns alternate with theirs)
+
+# Pre-started recall (section 10: every Mite turn ends with a recall and starts by cancelling it). A recall
+# started after our moves and hits ticks at that turn's end; next turn, if we want to go home, we keep it and land
+# a turn sooner (four of our turns instead of five, two instead of three with Home); otherwise we cancel it and
+# play the turn. Any damage in between cancels it, as with every recall.
+PRE_RECALL_FUEL: int = 300_000        # less fuel left than this at the end of a turn: don't bother
 
 # Spawn camping (seen on 00interlock): our spawn heals us every turn, so fight from it.
 SPAWN_GUARD_RADIUS: int = 4           # enemies this close to us while we stand on our spawn are campers
@@ -427,10 +438,40 @@ def get_visible_enemies() -> list[Champion]:
     return cambc.vision.champions(Team.ENEMY)
 
 
+def focus_target() -> Optional[int]:
+    """Id of the enemy champion our team is hitting (marked this round or the last), or None."""
+    value: int = cambc.shared_memory[FOCUS_BYTE]
+    if value == 0 or (cambc.round_number() - (value >> 4)) & 0xF > FOCUS_FRESH:
+        return None
+    return (value & 0xF) - 1
+
+
+def mark_focus(target: int) -> None:
+    """Tell the team we hit enemy champion ``target`` this round (see FOCUS_BYTE)."""
+    if not 0 <= target < 15:
+        return
+    value: int = ((cambc.round_number() & 0xF) << 4) | (target + 1)
+    if cambc.shared_memory[FOCUS_BYTE] != value:
+        cambc.shared_memory[FOCUS_BYTE] = value
+
+
+def focus_order(targets: list[Champion], strength: float = 0.0) -> None:
+    """Sort enemy champions best target first, in place: one our hit kills (``strength``), then the team's focus
+    target, then the weakest."""
+    focus: Optional[int] = focus_target()
+
+    def key(enemy: Champion) -> tuple[bool, bool, float]:
+        health: float = health_or(enemy, 1 << 30)
+        return (health > strength, int(enemy) != focus, health)
+
+    targets.sort(key=key)
+
+
 def attack_first_in_range(targets: list[Camp] | list[Champion], ordered: bool = False) -> bool:
     """Basic-attack the weakest visible target in range. Returns True if we attacked.
 
-    ``targets`` is sorted in place, unless it comes ``ordered`` (best target first).
+    ``targets`` is sorted in place, unless it comes ``ordered`` (best target first). Enemy champions come in
+    focus order (see focus_order), and the one we hit becomes the team's focus target.
     """
     # Compute the attack mask once, rather than once per visible target.
     me: Champion = cambc.me()
@@ -440,8 +481,12 @@ def attack_first_in_range(targets: list[Camp] | list[Champion], ordered: bool = 
 
     # Target weakest opponent first, make actual priority later
     # health() raises for units that died or left vision mid-turn, so those sort last (and are skipped below).
+    champions: bool = isinstance(targets[0], cambc.Champion)
     if not ordered:
-        targets.sort(key=lambda x: health_or(x, 1 << 30))
+        if champions:
+            focus_order(targets, me.strength())  # type: ignore[arg-type]
+        else:
+            targets.sort(key=lambda x: health_or(x, 1 << 30))
 
     target: Unit
     for target in targets:
@@ -449,6 +494,8 @@ def attack_first_in_range(targets: list[Camp] | list[Champion], ordered: bool = 
         try:
             if target.is_visible() and attack_tiles.is_set(target.position()) and target.health() > 0:
                 me.attack(target)
+                if champions:
+                    mark_focus(int(target))
                 return True
         except cambc.Error:
             return False
@@ -532,6 +579,7 @@ class Bot:
     scoring_next: bool                  # no target: the walks are measured, the scoring waits for next turn's fuel
     walk_cost: int                      # fuel our last measure_walks took (0: not measured yet)
     spawn_health: Optional[float]       # our health last turn if we were on our spawn then (see retreat)
+    pre_recall: bool                    # the recall we are channelling was started at the end of last turn
     score_cost: int                     # fuel our last score_groups took (0: not measured yet)
     # Fuel: a list lookup costs ~1k fuel here and an engine call several k, so what never changes is kept.
     allies: Optional[list[Champion]]    # allied champions sorted by id (the roster never changes)
@@ -590,6 +638,7 @@ class Bot:
         self.scoring_next = False
         self.walk_cost = 0
         self.spawn_health = None
+        self.pre_recall = False
         self.score_cost = 0
         self.allies = None
         self.rank = None
@@ -655,6 +704,41 @@ class Bot:
             self.buy_items()    # every spawn visit: spend everything (section 5)
         self.take_turn()
         self.place_ward()
+        self.start_pre_recall(me)
+
+    def start_pre_recall(self, me: Champion) -> None:
+        """End the turn with a recall when nothing can cancel it (see PRE_RECALL_FUEL): next turn we either keep it
+        and land a turn sooner, or cancel it first thing (keep_recall)."""
+        self.pre_recall = False
+        if cambc.fuel_remaining() < PRE_RECALL_FUEL:
+            return
+        try:
+            position: Vec2 = me.position()
+            if (position.x < 0 or game_map.spawn_region(Team.ALLY).is_set(position) or me.is_recalling()
+                    or me.is_submitting_gems() or me.is_teleporting() or me.buffs().has_stun()):
+                return
+            if not is_safe_to_recall():
+                return
+            me.recall()
+        except cambc.Error:
+            return  # killed this turn, or the engine refuses the channel
+        self.pre_recall = True
+
+    def keep_recall(self, me: Champion) -> bool:
+        """Our pre-started recall survived to this turn: keep it if this turn would go home anyway (too hurt, a
+        shopping trip, or nothing to farm with gold to spend), as retreat(), shopping_trip() and take_turn's last
+        step decide, and it is still safe and quicker than walking."""
+        health: float = me.health()
+        max_health: float = me.max_health()
+        gold: int = me.gold_count()
+        position: Vec2 = me.position()
+        home: bool = health < RECALL_HEALTH_FRACTION * max_health or self.going_home
+        if not home and gold >= GOLD_TRIP and health < GOLD_TRIP_HEALTH * max_health and self.focused_altar is None:
+            home = (self.camp_layout is not None and not self.camp_layout[0].is_set(position)
+                    and (cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)).is_empty())
+        if not home and self.no_target_turns >= IDLE_TURNS and me.gem_count() == 0:
+            home = gold >= SHOP_MIN_GOLD
+        return home and not self.short_walk_home(me, sooner=1) and is_safe_to_recall()
 
     def take_turn(self) -> None:
         """One turn of decisions."""
@@ -667,10 +751,19 @@ class Bot:
         if me.is_submitting_gems() and not self.abandon_tribute():
             return
 
-        # Recall channel: nothing else is allowed. Damage cancels it, and next turn we re-decide.
+        # Recall channel: nothing else is allowed. Damage cancels it, and next turn we re-decide. One we started at
+        # the end of last turn is kept only if we want to go home now; otherwise cancel it and play the turn.
         if me.is_recalling():
-            self.retreating = True
-            return
+            pre: bool = self.pre_recall
+            self.pre_recall = False
+            if not pre or self.keep_recall(me):
+                self.retreating = True
+                return
+            try:
+                me.cancel_recall()
+            except cambc.Error:
+                self.retreating = True
+                return
 
         # Teleport channel (three turns, can't be cancelled): every action would raise "Champion is teleporting".
         if me.is_teleporting():
@@ -1009,16 +1102,18 @@ class Bot:
         return move_towards_closest(tiles_around(position, THREAT_RADIUS + 1) & ~reach, caster=self.kit())
 
     @staticmethod
-    def short_walk_home(me: Champion) -> bool:
+    def short_walk_home(me: Champion, sooner: int = 0) -> bool:
         """Our spawn is no more steps away than a recall takes turns: then walk. A recall started this turn lands at
         the start of our fifth turn from now (third with a Home emblem); walking that far we are on the spawn a turn
         sooner, can still hit on the way, and no damage cancels it. [04horseshoes: champions recalled one to four
-        tiles from the spawn and stood channelling.]"""
+        tiles from the spawn and stood channelling.] ``sooner``: turns the recall has already ticked (a recall
+        started at the end of last turn: one)."""
         position: Vec2 = me.position()
         turns: int = farming.RECALL_TURNS
         counts: list[int] = me.item_count()
         if any(counts[emblem] for emblem in home_emblems()):
             turns = HOME_RECALL_TURNS
+        turns -= sooner
         spawn: Bitboard = game_map.spawn_region(Team.ALLY)
         if (spawn & tiles_around(position, turns)).is_empty():
             return False  # too far even as the crow flies: no walk to measure
@@ -1234,7 +1329,8 @@ class Bot:
         caster: casting.Caster = self.kit()
         if not caster.ready:
             return False
-        order: list[Champion] = sorted(targets, key=lambda enemy: health_or(enemy, 1 << 30))
+        order: list[Champion] = list(targets)
+        focus_order(order)
         tiles: dict[int, Vec2] = {int(enemy): tile for enemy, tile in seen}
         ordered: list[tuple[Unit, Vec2]] = [(enemy, tiles[int(enemy)]) for enemy in order if int(enemy) in tiles]
         if caster.strike(me, ordered, self.melee_reach, pvp=True):

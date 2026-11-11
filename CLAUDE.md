@@ -174,7 +174,11 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
     whole-team targets, banking before round 2,000, ranged gap-close): `v7-final-v7-vs-v6` + `v7-final-v6-vs-v7`
     84 + 78 = 162/256 against v6, `v7-final-v7-vs-v5` + `v7-final-v5-vs-v7` 115 + 107 = 222/256 against v5
     (v6: 191), `v7-final-v7-vs-CB` 122/128. v6 against itself: team A wins 77/128.
-  - **Only the `v7-final-*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
+  - v7 + focus fire (shared-memory byte 7) + recall started at the end of every safe turn (the current code):
+    `v7-fr-v7-vs-v6` + `v7-fr-v6-vs-v7` 81 + 93 = 174/256 against v6, `v7-fr-v7-vs-v5` + `v7-fr-v5-vs-v7`
+    109 + 109 = 218/256 against v5, `v7-fr-v7-vs-CB` 125/128. Each part alone: `zzfocus-*` 167 + 209 + 121,
+    `zzprerec-*` 158 + 211 + 125; `zzboth2-*` (+ melee step to the focus target, dropped) 170 + 209 + 125.
+  - **Only the `v7-final-*`, `v7-fr-*` and `zz*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
     listed here, `platform-v5`, `platform-v6-*`, `mite-wins`, the layouts and most of `analysis-tools/farming`
     are gone until re-downloaded / re-run (see "Lost replays" in `current-similarity-to-mite.md`).
     `replays/analysis-tools/v7/` holds the scripts and cached results of the v7 analysis.
@@ -234,6 +238,9 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
 - Mirror matches between near-equal bots snowball: the same map can end 1000-300 either way. The same logic
   scored 167 and then 155 of 256 against v6 after a change that only moved fuel use: judge a change on several
   opponents (v6, v5 and CB, about 6 minutes for the five pools) and on what it was built to change.
+- `cancel_recall()` at the start of a turn leaves the whole turn free (move, attack, cast), and a new recall can
+  be started at its end (one start and one cancel per turn). A recall started after our actions ticks at that
+  turn's end, so keeping it next turn lands a turn sooner. Shared-memory byte 7 is the focus target (`bot.py`).
 - A cast can kill us in our own turn (a damaging stun on a Ren retaliates): afterwards `me.position()` is
   (-1, -1) and `Bitboard.set` / `is_set` on it raise "Invalid metadata". Check before going on with the turn.
 - A ranged champion's walk uses its basic attack, but a dash is not a walk (dash, then attack works) and an

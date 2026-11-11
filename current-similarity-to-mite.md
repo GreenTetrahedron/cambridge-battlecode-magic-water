@@ -8,13 +8,14 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 | | |
 |---|---|
 | Bot | **nautilus-v7** (`bots/nautilus-v7`): nautilus-v6 plus the changes of 2026-11-11 from v6's 491 platform games (see "v7: inefficiencies from v6's platform games") |
-| Code state | not committed yet (v6 is commit `9fd24c7`; v7 is in the working tree) |
+| Code state | v7 is commit `421fc2f`; focus fire and the pre-started recall are in the working tree, not committed |
 | Last updated | 2026-11-11 |
-| vs nautilus-v6 | **84/128 as team A, 78/128 as team B** (162/256, gem margin summed over both sides +35.9k; v6 against itself is 128 and 0). Before the ranged gap-close: 159/256, +29.6k; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
-| vs nautilus-v5 | **115/128 as team A, 107/128 as team B** (222/256, gem margin +85.9k; before the gap-close 204/256, +71.6k; v6: 191/256, +58k) |
-| vs CB | 122/128 as team A (v6: 124; between 121 and 125 across v7's variants) |
+| vs nautilus-v6 | **81/128 as team A, 93/128 as team B** (174/256, gem margin summed over both sides +44.4k). Before focus fire and the pre-started recall 162/256, +35.9k; before the ranged gap-close 159/256, +29.6k; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
+| vs nautilus-v5 | **109/128 as team A, 109/128 as team B** (218/256, gem margin +80.4k; before focus fire and the pre-started recall 222/256, +85.9k; before the gap-close 204/256; v6: 191/256) |
+| vs CB | 125/128 as team A (before focus fire and the pre-started recall 122; v6: 124) |
+| Out-of-fuel turns | 7.1-7.6 a game over both teams' pools against v6 / v5 (v7 before: 6.7-6.8), 6.7 against CB (6.8) |
 | Platform (v6, 491 games, 2026-11-10/11) | ranked 236 wins, 141 losses; unranked 46 wins, 68 losses (several far stronger teams) |
-| Replays | v7: `replays/v7-final-v7-vs-v6`, `v7-final-v6-vs-v7`, `v7-final-v7-vs-v5`, `v7-final-v5-vs-v7`, `v7-final-v7-vs-CB` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
+| Replays | current code: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
 
 ## Scorecard
 
@@ -22,7 +23,7 @@ Measured with the scripts in `replays/analysis-tools/farming/` on the replays ab
 maps where every side captures (same method as `mite-attack-farming-analysis.md`). "v5 vs CB" and "v5 vs v4"
 are v5 (squads); Mite's numbers are from its 114 ladder wins. **Not re-measured since the v6 stall fixes, nor for
 v7** (v7 changes the order camps are hit in and how we back off, so "camp damage taken", "deaths to camps" and the
-champion-fight rows should have moved).
+champion-fight rows should have moved; the pre-started recall moves the going-home rows).
 
 | Metric | Mite | v5 vs CB | v5 vs v4 | Verdict |
 |---|---|---|---|---|
@@ -92,6 +93,13 @@ champion-fight rows should have moved).
   v6 deaths 1,789 -> 1,605, Cassi & Issac deaths a game 2.06-2.16 -> 1.64-1.99 (to camps 0.66-0.81 -> 0.36-0.47;
   Mite 1.72 and 0.15).
 - Also home to heal and shop with 90+ gold below 75% health.
+- **Recall started at the end of every safe turn** (`Bot.start_pre_recall` / `keep_recall`; Mite: every turn ends
+  with a recall and the next starts by cancelling it, `mite-attack-farming-analysis.md` section 10). After our
+  moves and hits, with no enemy within 6 tiles and no awake camp reaching us, we start a recall; next turn we keep
+  it if we want to go home (hurt, shopping trip, idle with gold) and land a turn sooner (4 turns instead of 5, 2
+  instead of 3 with Home; the walk-home rule counts one turn less then), otherwise we cancel it and play the turn.
+  78% of recalls (37 a game) now start this way (`replays/analysis-tools/v7/prerecall.py`). Alone: 158 + 211 +
+  125 (v6 / v5 / CB) against 162 + 222 + 122; with focus fire 174 + 218 + 125.
 
 **Fighting** (`bot.py` fight / fight_casts / passing_casts / retreat_casts, `casting.py`)
 - Take even fights, like Mite: engage when we (counting ourselves) and our healthy allies near us are at least as
@@ -109,6 +117,13 @@ champion-fight rows should have moved).
 - Abilities on cooldown: attack resets after a hit, damage spells and stuns on the target, stuns to cancel enemy
   recalls and tributes, Heart of Ruin's landing dash and shield, dashes along long walks. Casts at enemies we hit
   in passing, and a walk-compatible stun or a shield while backing off.
+- **Focus fire** (`focus_order` / `mark_focus`, shared-memory byte 7; Mite: 77% of the rounds where two or more
+  of its champions hit champions have them all on one target). The champion that hits an enemy marks it (id and
+  round); the others hit it first when it is in their range (an enemy one hit kills comes before it), and aim
+  their spells at it. Share of such rounds on one target 67% -> 69% against v6, 68% -> 74% against v5
+  (`replays/analysis-tools/v7/focus.py`): most split rounds have the marked enemy out of the others' reach. Alone:
+  167 + 209 + 121 (v6 / v5 / CB). Tried and dropped on top: a melee champion two tiles from the marked enemy steps
+  next to it before hitting (focus share unchanged at 69%, 170 + 209 + 125 against 174 + 218 + 125).
 
 **Vision**: ward on cooldown, preferring a bush next to the camp we farm.
 
@@ -277,8 +292,8 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
    clusters first (section 9 item 4).
 4. **Gold turns into items late.** 708 gold by round 200 against 1,170 follows from items 1-3, but trips home are
    also fewer (0.82 against 1.07 per 100 champion-rounds) and later (80% with over 55% health missing, Mite 53%).
-   Not done from section 9 item 6: Mite's trick of starting a recall at the end of every turn and cancelling it
-   at the start of the next. (Going home for gold alone at 150 measured no better and was left out.)
+   Mite's trick of starting a recall at the end of every turn and cancelling it at the start of the next is now
+   done (see "Going home"). (Going home for gold alone at 150 measured no better and was left out.)
    Re-measured on v6 (per champion, median game; Mite / v6 against v5 / v6 against CB): gold earned by round 200
    175 / 113-121 / 125, spent 151 / 66-75 / 78; emblems by round 200 0.80 / 0.29-0.32 / 0.37; first emblem round
    210 / 308-333 / 283. On Mite's maps Mite comes home with a median 53 gold and 10-21% of its visits healthy
@@ -292,7 +307,10 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
    turns (Mite 62%; v6 against v5 locally 49%): numbers come from squads, not the fight rule. Half our deaths to
    champions are still without hitting back, most of them Cassi and Issac (linked deaths, the two farm apart; Mite
    keeps them only a little closer, median 8 tiles against our 12). Locally v6's pair now dies to champions about
-   as often as Mite's (1.29-1.52 a game against 1.56), and collects and banks a little more than Mite's. Dashes are almost never used on champions (0-8% against 16-25%) and VV's reset only
+   as often as Mite's (1.29-1.52 a game against 1.56), and collects and banks a little more than Mite's.
+   Focus fire is in (see "Fighting") but only reaches 69-74% of rounds on one target against Mite's 77%; Mite also
+   chases one enemy for as long as it takes (00quarry: eight rounds), where we never chase more than 4 tiles or
+   into the enemy third. Dashes are almost never used on champions (0-8% against 16-25%) and VV's reset only
    on 9% (28%). Section 9 item 7 is only partly done.
 6. **Bank before contested areas** (section 9 item 8): measured after the even-fights change and no longer a gap,
    so not built. Against v5 locally (both sides) 21-22% of v6's deaths to champions carry 15+ gems (Mite 23% in
