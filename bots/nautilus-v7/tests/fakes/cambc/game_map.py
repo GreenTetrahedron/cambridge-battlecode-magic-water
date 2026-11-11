@@ -20,8 +20,21 @@ from cambc._fake import (
 CampGroupState = Union[CampGroupAlive, CampGroupRewardAvailable, CampGroupRespawning]
 
 __all__ = [
-    "CampGroup", "CampGroupAlive", "CampGroupRespawning", "CampGroupRewardAvailable", "CampGroupState",
-    "altars", "bushes", "camp", "camp_groups", "height", "holes", "is_in_bounds", "spawn_region", "walls", "width",
+    "CampGroup",
+    "CampGroupAlive",
+    "CampGroupRespawning",
+    "CampGroupRewardAvailable",
+    "CampGroupState",
+    "altars",
+    "bushes",
+    "camp",
+    "camp_groups",
+    "height",
+    "holes",
+    "is_in_bounds",
+    "spawn_region",
+    "walls",
+    "width",
 ]
 
 

@@ -204,8 +204,13 @@ def test_random_turns_never_crash_or_mutate_cached_boards(data: st.DataObject, l
         me.submitting = False  # the fake never finishes a channel on its own
         b.take_turn()  # any cambc.Error here is a crash the real engine would log as "bot error"
 
-    assert all(after is before for after, before in zip(
-        [world.walls, world.holes, world.altars, *world.spawns, *(g.spawn_tiles() for g in world.groups)], cached,
-        strict=True))
+    assert all(
+        after is before
+        for after, before in zip(
+            [world.walls, world.holes, world.altars, *world.spawns, *(g.spawn_tiles() for g in world.groups)],
+            cached,
+            strict=True,
+        )
+    )
     assert [tiles(c) for c in cached] == [tiles(s) for s in snapshot], "a cached engine board was mutated"
     assert (me.pos.x, me.pos.y) in set(layout.floor) - set(altar_at)

@@ -223,8 +223,11 @@ def test_ward_goes_on_the_tile_in_reach_closest_to_our_camp() -> None:
     b.place_ward()
     me = world.me_champion()
     placed = world.ward_placements()[-1][1]
-    best = min(Vec2(x, y).chebyshev_distance(Vec2(12, 6)) for x in range(me.pos.x - 2, me.pos.x + 3)
-               for y in range(max(0, me.pos.y - 2), me.pos.y + 3))
+    best = min(
+        Vec2(x, y).chebyshev_distance(Vec2(12, 6))
+        for x in range(me.pos.x - 2, me.pos.x + 3)
+        for y in range(max(0, me.pos.y - 2), me.pos.y + 3)
+    )
     assert placed.chebyshev_distance(Vec2(12, 6)) == best
 
 
@@ -388,7 +391,7 @@ def test_walks_past_a_sleeping_cluster_to_the_monster() -> None:
     world = farm_world(me_at=(2, 2))
     mixed_group(world, wolf=(6, 2), cluster=(2, 3))
     b = Bot()
-    b.farm_camps()   # first turn: the group mix is not known yet (no scoring in this bare world)
+    b.farm_camps()  # first turn: the group mix is not known yet (no scoring in this bare world)
     b.group_mix = [(int(bot.farming.C.WOLF), int(bot.farming.C.GEM_CLUSTER))]
     world.actions.clear()
     world.act_as(world.me_champion())

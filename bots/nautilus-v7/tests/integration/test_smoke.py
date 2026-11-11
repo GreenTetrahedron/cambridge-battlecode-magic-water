@@ -29,12 +29,12 @@ def team_stdout(replay: Path, team: str = "a") -> list[str]:
     return [line for line in text.splitlines() if line.strip()]
 
 
-def run_match(map_name: str, out_dir: Path, bot_a: str = "nautilus-v7", bot_b: str = "CB",
-              rounds: int = ROUNDS) -> Path:
+def run_match(
+    map_name: str, out_dir: Path, bot_a: str = "nautilus-v7", bot_b: str = "CB", rounds: int = ROUNDS
+) -> Path:
     if not CAMBC.exists():
         pytest.skip(f"cambc CLI not found at {CAMBC}")
-    cmd = [str(CAMBC), "run", bot_a, bot_b, "--map", map_name, "--rounds", str(rounds), "--release",
-           "-o", str(out_dir)]
+    cmd = [str(CAMBC), "run", bot_a, bot_b, "--map", map_name, "--rounds", str(rounds), "--release", "-o", str(out_dir)]
     proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
     assert proc.returncode == 0, f"cambc run failed:\n{proc.stdout}\n{proc.stderr}"
     replays = sorted(out_dir.glob("*.repl26a"), key=lambda p: p.stat().st_mtime)

@@ -148,10 +148,10 @@ def test_damaged_extras_are_ignored_but_the_core_plan_still_reads() -> None:
     good = sample(walks=WALKS, kinds=KINDS)
     core = len(sample())
     damaged = [
-        good[:-1],                                      # cut short
-        good + b"\x01",                                 # unexpected trailing byte
-        good[:core] + b"\x00" + good[core + 1 :],       # wrong tag
-        good[:core + 1] + b"\x00\x01" + good[core + 3 :],  # wrong length
+        good[:-1],  # cut short
+        good + b"\x01",  # unexpected trailing byte
+        good[:core] + b"\x00" + good[core + 1 :],  # wrong tag
+        good[: core + 1] + b"\x00\x01" + good[core + 3 :],  # wrong length
     ]
     for data in damaged:
         plan = map_plan.decode(data)

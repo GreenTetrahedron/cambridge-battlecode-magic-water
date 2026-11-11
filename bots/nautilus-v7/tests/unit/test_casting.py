@@ -40,12 +40,15 @@ def slots_cast(world: World) -> list[int]:
 # ----------------------------------------------------------------- what each kit is worth
 
 
-@pytest.mark.parametrize(("kind", "profile"), [
-    (T.VENDETTA, (1, 0.0)),        # attack reset + plain dash
-    (T.HEART_OF_RUIN, (0, 1.5)),   # shield + landing dash 1.5x focus
-    (T.CASSI, (0, 2.0)),           # 2x focus spell + a stun that doesn't hurt
-    (T.MARCELLA, (1, 2.0)),        # enhanced reset + 2x focus spell
-])
+@pytest.mark.parametrize(
+    ("kind", "profile"),
+    [
+        (T.VENDETTA, (1, 0.0)),  # attack reset + plain dash
+        (T.HEART_OF_RUIN, (0, 1.5)),  # shield + landing dash 1.5x focus
+        (T.CASSI, (0, 2.0)),  # 2x focus spell + a stun that doesn't hurt
+        (T.MARCELLA, (1, 2.0)),  # enhanced reset + 2x focus spell
+    ],
+)
 def test_damage_profile_counts_only_casts_that_hurt(kind: T, profile: tuple[int, float]) -> None:
     kit_world(kind, (5, 5))
     assert casting.Caster(cambc.me()).damage_profile() == profile
@@ -200,11 +203,14 @@ def test_close_target_is_walked() -> None:
 
 
 def test_hurt_champion_steps_out_of_camp_reach_then_recalls() -> None:
-    world = World.from_ascii("""
+    world = World.from_ascii(
+        """
         S . . . . . . . . . . .
         S . . . . . . . . . . .
         S . . . . . . . . . . .
-    """, vision_radius=8)
+    """,
+        vision_radius=8,
+    )
     me = world.act_as(world.add_ally((7, 1), hp=100, max_hp=1000, kind=T.VESPER_VALE, kit=True))
     group = world.add_camp_group([(10, 1)], hp=500, kind=C.WOLF)
     for camp in group._camps:
@@ -221,11 +227,14 @@ def test_hurt_champion_steps_out_of_camp_reach_then_recalls() -> None:
 
 def test_hurt_champion_dashes_towards_spawn_when_out_of_camp_reach_but_threatened() -> None:
     """With no camp in reach, an enemy that blocks the recall still sends us home on foot, dash first."""
-    world = World.from_ascii("""
+    world = World.from_ascii(
+        """
         S . . . . . . . . . . .
         S . . . . . . . . . . .
         S . . . . . . . . . . .
-    """, vision_radius=8)
+    """,
+        vision_radius=8,
+    )
     me = world.act_as(world.add_ally((7, 1), hp=100, max_hp=1000, kind=T.VESPER_VALE, kit=True))
     world.add_enemy((11, 1), hp=900)
     Bot().take_turn()

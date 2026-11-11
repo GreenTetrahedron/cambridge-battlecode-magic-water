@@ -34,17 +34,17 @@ if TYPE_CHECKING:
 LOCK = cambc.ConsumableType.ALTAR_LOCK
 CRYSTAL = cambc.ConsumableType.TP_CRYSTAL
 
-HOPS_ENABLED: bool = False   # see above: measured, no gain yet
-HOP_RANGE: int = 3           # a crystal reaches three tiles (Chebyshev), ignoring terrain
-HOP_MIN_WALK: int = 9        # only hop to a tile this many steps closer to the goal (the channel alone costs three)
-HOPS_BYTE: int = 6           # shared memory: 1 once a hop like that was seen on this map (bytes 0-5 are claims)
+HOPS_ENABLED: bool = False  # see above: measured, no gain yet
+HOP_RANGE: int = 3  # a crystal reaches three tiles (Chebyshev), ignoring terrain
+HOP_MIN_WALK: int = 9  # only hop to a tile this many steps closer to the goal (the channel alone costs three)
+HOPS_BYTE: int = 6  # shared memory: 1 once a hop like that was seen on this map (bytes 0-5 are claims)
 
-WIN_SCORE: int = 1000        # gems that win the game
-LOCK_BUY_SCORE: int = 300    # opponent's banked gems from which we carry a lock
-LOCK_USE_SCORE: int = 900    # opponent's banked gems from which any enemy at an altar gets it locked
+WIN_SCORE: int = 1000  # gems that win the game
+LOCK_BUY_SCORE: int = 300  # opponent's banked gems from which we carry a lock
+LOCK_USE_SCORE: int = 900  # opponent's banked gems from which any enemy at an altar gets it locked
 LOCK_WATCH_SCORE: int = 700  # below this no bag wins the game: don't even look (a bag over 300 gems is unheard of)
-LOCK_RANGE: int = 2          # a lock is placed on an altar within two tiles
-LOCK_ENEMY_RANGE: int = 2    # an enemy this close to the altar is tributing or will be next turn
+LOCK_RANGE: int = 2  # a lock is placed on an altar within two tiles
+LOCK_ENEMY_RANGE: int = 2  # an enemy this close to the altar is tributing or will be next turn
 
 
 def carried(me: Champion, kind: cambc.ConsumableType) -> int:

@@ -25,7 +25,7 @@ exclude_also = [
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-extend-exclude = ["sdk", ".venv", "bots/nautilus-v7/tests/contract/probe_bot", "bots/CB", "bots/first-bot", "bots/nautilus-v4", "bots/nautilus-v5", "bots/nautilus-v6", "bots/vicsert", "bots/learning-api-bot"]
+extend-exclude = ["sdk", ".venv", "bots/nautilus-v7/tests/contract/probe_bot", "bots/CB", "bots/first-bot", "bots/nautilus-v4", "bots/nautilus-v5", "bots/nautilus-v6", "bots/vicsert", "bots/learning-api-bot", "BotAPIPython.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

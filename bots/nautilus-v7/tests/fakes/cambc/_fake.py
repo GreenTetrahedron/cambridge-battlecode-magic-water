@@ -737,7 +737,9 @@ class AbilityShield:
     duration: int = 5
 
 
-AbilityInfo = Union[AbilityAttackReset, AbilityDamage, AbilityAoeDamage, AbilityCc, AbilityHeal, AbilityDash, AbilityShield]
+AbilityInfo = Union[
+    AbilityAttackReset, AbilityDamage, AbilityAoeDamage, AbilityCc, AbilityHeal, AbilityDash, AbilityShield
+]
 
 
 def _kit(kind: int) -> tuple:
@@ -967,8 +969,14 @@ class Champion(Unit):
 
     def can_cast(self) -> bool:
         self._require_self()
-        return (self.kit and self.alive and not self.cast and not self.submitting and not self.recalling
-                and not self.stunned)
+        return (
+            self.kit
+            and self.alive
+            and not self.cast
+            and not self.submitting
+            and not self.recalling
+            and not self.stunned
+        )
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Champion) and self.id == other.id
@@ -1211,8 +1219,12 @@ class Champion(Unit):
 
 
 CAMP_COMBAT: dict[int, tuple[float, int]] = {
-    CampType.WOLF: (20.0, 3), CampType.ELK: (60.0, 4), CampType.GOLEM: (120.0, 4),
-    CampType.MONOLITH: (200.0, 5), CampType.GEM_CLUSTER: (0.0, 0), CampType.GOLD_CLUSTER: (0.0, 0),
+    CampType.WOLF: (20.0, 3),
+    CampType.ELK: (60.0, 4),
+    CampType.GOLEM: (120.0, 4),
+    CampType.MONOLITH: (200.0, 5),
+    CampType.GEM_CLUSTER: (0.0, 0),
+    CampType.GOLD_CLUSTER: (0.0, 0),
 }
 
 
@@ -1413,7 +1425,9 @@ class World:
             world.act_as(world.add_ally(me_at))
         return world
 
-    def add_champion(self, pos: Union[Vec2, tuple[int, int]], team: int = Team.ALLY, cid: int | None = None, **kw: object) -> Champion:
+    def add_champion(
+        self, pos: Union[Vec2, tuple[int, int]], team: int = Team.ALLY, cid: int | None = None, **kw: object
+    ) -> Champion:
         pos = pos if isinstance(pos, Vec2) else Vec2(*pos)
         if cid is None:
             same = [c.id for c in self.champions if c.team_value == team]

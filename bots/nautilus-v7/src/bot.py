@@ -1,5 +1,4 @@
-"""Champion decisions. main.py dispatches here after the draft.
-"""
+"""Champion decisions. main.py dispatches here after the draft."""
 
 from __future__ import annotations  # annotations are never evaluated -> zero fuel cost
 
@@ -28,81 +27,80 @@ if TYPE_CHECKING:  # only seen by editors / type checkers, never run in the sand
 Team, Item = cambc.Team, cambc.ItemType
 
 # Tributes (mite-analysis.md section 4): bank small and often at the altar on our side.
-DEPOSIT_THRESHOLD: int = 45            # carrying this many: walk to our home altar from anywhere
-NEAR_ALTAR_THRESHOLD: int = 15         # carrying this many and a home-side altar is close: bank now
-NEAR_ALTAR_RANGE: int = 8              # "close" for NEAR_ALTAR_THRESHOLD
-MID_BAG_THRESHOLD: int = 25            # carrying this many and a home-side altar within MID_BAG_RANGE: bank
-MID_BAG_RANGE: int = 20                # (Mite banks 17-25 gems even 9-25 tiles from the altar)
-BANK_UNDER_FIRE_HEALTH: float = 0.6    # banking with at least this share of health: don't back off from enemies
-WAIT_BANK_GEMS: int = 8                # waiting for our camp to respawn with this many: bank if the trip fits the wait
-WAIT_BANK_SLACK: int = 2               # ...with this many turns to spare
-UNKNOWN_CAMP_RANGE: int = 5            # a camp whose range we can't read reaches this far (Monolith, the longest)
-BANK_STUCK_TURNS: int = 5              # this many turns in a row without a step towards our altar: it is walled off
-BANK_RETRY_ROUNDS: int = 60            # ...so leave that altar alone this long and farm (or bank elsewhere)
-BANK_WAIT_TURNS: int = 30              # waiting this long for awake camps by our altar to sleep: same
-BANK_TRAIL: int = 6                    # stepping back onto one of our last this many tiles is no progress
-LAST_ROUND: int = 2000                 # the game ends here, and only tributed gems count (GameRules: how to win)
-END_BANK_WATCH: int = 150              # from this many rounds before the end, look at whether the bag still gets home
-END_BANK_SPARE: int = 10               # ...and leave with this many rounds to spare
+DEPOSIT_THRESHOLD: int = 45  # carrying this many: walk to our home altar from anywhere
+NEAR_ALTAR_THRESHOLD: int = 15  # carrying this many and a home-side altar is close: bank now
+NEAR_ALTAR_RANGE: int = 8  # "close" for NEAR_ALTAR_THRESHOLD
+MID_BAG_THRESHOLD: int = 25  # carrying this many and a home-side altar within MID_BAG_RANGE: bank
+MID_BAG_RANGE: int = 20  # (Mite banks 17-25 gems even 9-25 tiles from the altar)
+BANK_UNDER_FIRE_HEALTH: float = 0.6  # banking with at least this share of health: don't back off from enemies
+WAIT_BANK_GEMS: int = 8  # waiting for our camp to respawn with this many: bank if the trip fits the wait
+WAIT_BANK_SLACK: int = 2  # ...with this many turns to spare
+UNKNOWN_CAMP_RANGE: int = 5  # a camp whose range we can't read reaches this far (Monolith, the longest)
+BANK_STUCK_TURNS: int = 5  # this many turns in a row without a step towards our altar: it is walled off
+BANK_RETRY_ROUNDS: int = 60  # ...so leave that altar alone this long and farm (or bank elsewhere)
+BANK_WAIT_TURNS: int = 30  # waiting this long for awake camps by our altar to sleep: same
+BANK_TRAIL: int = 6  # stepping back onto one of our last this many tiles is no progress
+LAST_ROUND: int = 2000  # the game ends here, and only tributed gems count (GameRules: how to win)
+END_BANK_WATCH: int = 150  # from this many rounds before the end, look at whether the bag still gets home
+END_BANK_SPARE: int = 10  # ...and leave with this many rounds to spare
 
-RESCORE_ROUNDS: int = 25        # re-check our farming target this often
-SWITCH_FACTOR: float = 1.5      # only switch target for a group this much better (no flip-flopping)
-PRIZE_WAIT_ROUNDS: int = 60     # wait next to a prize (draft.prize_groups) that respawns within this many rounds
-PRIZE_HOLD_RANGE: int = 2       # ...this close to its tiles (not on them: that would block the respawn)
-SIDE_TRIP_SLACK: int = 3        # a side trip while a prize respawns must end this many rounds before it is back
-RALLY_RANGE: int = 8            # squad mates this close to a group too tough for one count as there
-RALLY_WAIT: int = 20            # waiting this long for squad mates that don't come: leave the group for now
-STUCK_TURNS: int = 5            # this many turns without moving or attacking: give the target up
-GIVE_UP_ROUNDS: int = 20        # ...and leave that group alone for this long
-BLOCKED_RESPAWN_GUESS: int = 10 # a respawn held up by someone standing on it: assume it takes this long
-CAPTAIN_RANGE: int = 6          # a squad mate this close to a dead group, first in the capture order, captures it
-YIELD_ROUNDS: int = 10          # ...and the others leave the group alone this long (a capture takes 5)
-CAPTURE_GIVE_UP: int = 12       # on a dead group's tiles this long without the reward: an enemy contests it, leave
-GATE_ROUND: int = 300           # from here the camps walling in our only altar tiles are a target (Mite: ~530-600)
+RESCORE_ROUNDS: int = 25  # re-check our farming target this often
+SWITCH_FACTOR: float = 1.5  # only switch target for a group this much better (no flip-flopping)
+PRIZE_WAIT_ROUNDS: int = 60  # wait next to a prize (draft.prize_groups) that respawns within this many rounds
+PRIZE_HOLD_RANGE: int = 2  # ...this close to its tiles (not on them: that would block the respawn)
+SIDE_TRIP_SLACK: int = 3  # a side trip while a prize respawns must end this many rounds before it is back
+RALLY_RANGE: int = 8  # squad mates this close to a group too tough for one count as there
+RALLY_WAIT: int = 20  # waiting this long for squad mates that don't come: leave the group for now
+STUCK_TURNS: int = 5  # this many turns without moving or attacking: give the target up
+GIVE_UP_ROUNDS: int = 20  # ...and leave that group alone for this long
+BLOCKED_RESPAWN_GUESS: int = 10  # a respawn held up by someone standing on it: assume it takes this long
+CAPTAIN_RANGE: int = 6  # a squad mate this close to a dead group, first in the capture order, captures it
+YIELD_ROUNDS: int = 10  # ...and the others leave the group alone this long (a capture takes 5)
+CAPTURE_GIVE_UP: int = 12  # on a dead group's tiles this long without the reward: an enemy contests it, leave
+GATE_ROUND: int = 300  # from here the camps walling in our only altar tiles are a target (Mite: ~530-600)
 
 RECALL_HEALTH_FRACTION: float = 0.45  # below this share of max health: go home and heal (section 6)
-RECALL_GOLD: int = 100                # nothing to farm and this much gold: go home and shop (section 10)
-HOME_RECALL_TURNS: int = 3            # a recall with a Home emblem (5 turn ends become 3)
+RECALL_GOLD: int = 100  # nothing to farm and this much gold: go home and shop (section 10)
+HOME_RECALL_TURNS: int = 3  # a recall with a Home emblem (5 turn ends become 3)
 # Shopping trips (mite-attack-farming-analysis.md section 6: Mite goes home more often and less hurt, so gold
 # becomes items sooner). Home for gold alone at 150 measured no better, so gold sends us home only when hurt too.
-GOLD_TRIP: int = 90                   # this much gold and below GOLD_TRIP_HEALTH: go home to heal and shop
+GOLD_TRIP: int = 90  # this much gold and below GOLD_TRIP_HEALTH: go home to heal and shop
 GOLD_TRIP_HEALTH: float = 0.75
-IDLE_TURNS: int = 3                   # this many turns in a row with nothing to farm: bank the bag, shop for a shard
-THREAT_RADIUS: int = 5                # awake camps this close can hit us (Monolith range is 5)
-SHOP_MIN_GOLD: int = 30               # a shard costs 30: don't look at the shop with less
+IDLE_TURNS: int = 3  # this many turns in a row with nothing to farm: bank the bag, shop for a shard
+THREAT_RADIUS: int = 5  # awake camps this close can hit us (Monolith range is 5)
+SHOP_MIN_GOLD: int = 30  # a shard costs 30: don't look at the shop with less
 
 # Fighting (section 7): fight with numbers, near home; otherwise farm, and back off when outnumbered.
-ENGAGE_RADIUS: int = 8                # allies this close count towards a fight
-LOW_TARGET_HITS: int = 2              # an enemy we can kill in this many basic attacks is worth a fight alone
-DANGER_RADIUS: int = 5                # outnumbered and an enemy this close: back off (spells reach 4 tiles)
-REACH_RADIUS: int = 6                 # only enemies this close count at all: they can reach us this turn or next
-FIGHT_HEALTH: float = 0.5             # only champions with at least this share of health count / start a fight
-CHASE_RANGE: int = 4                  # never chase an enemy further away than this (it pulls us into its team)
-CHASE_SHARE: float = 2 / 3            # never chase onto tiles in the enemy third
+ENGAGE_RADIUS: int = 8  # allies this close count towards a fight
+LOW_TARGET_HITS: int = 2  # an enemy we can kill in this many basic attacks is worth a fight alone
+DANGER_RADIUS: int = 5  # outnumbered and an enemy this close: back off (spells reach 4 tiles)
+REACH_RADIUS: int = 6  # only enemies this close count at all: they can reach us this turn or next
+FIGHT_HEALTH: float = 0.5  # only champions with at least this share of health count / start a fight
+CHASE_RANGE: int = 4  # never chase an enemy further away than this (it pulls us into its team)
+CHASE_SHARE: float = 2 / 3  # never chase onto tiles in the enemy third
 # Focus fire (mite-attack-farming-analysis.md section 10: in rounds where two or more Mite champions hit
 # champions, 77% have them all on one target). The champion that hits an enemy marks it in shared memory and the
 # others hit it too when it is in their range. One byte: enemy id + 1 (low 4 bits) and the round (high 4 bits).
-FOCUS_BYTE: int = 7                   # shared memory (bytes 0-5 are farming claims, 6 the hop flag)
-FOCUS_FRESH: int = 1                  # a mark this many rounds old still counts (our turns alternate with theirs)
+FOCUS_BYTE: int = 7  # shared memory (bytes 0-5 are farming claims, 6 the hop flag)
+FOCUS_FRESH: int = 1  # a mark this many rounds old still counts (our turns alternate with theirs)
 
 # Pre-started recall (section 10: every Mite turn ends with a recall and starts by cancelling it). A recall
 # started after our moves and hits ticks at that turn's end; next turn, if we want to go home, we keep it and land
 # a turn sooner (four of our turns instead of five, two instead of three with Home); otherwise we cancel it and
 # play the turn. Any damage in between cancels it, as with every recall.
-PRE_RECALL_FUEL: int = 300_000        # less fuel left than this at the end of a turn: don't bother
+PRE_RECALL_FUEL: int = 300_000  # less fuel left than this at the end of a turn: don't bother
 
 # Spawn camping (seen on 00interlock): our spawn heals us every turn, so fight from it.
-SPAWN_GUARD_RADIUS: int = 4           # enemies this close to us while we stand on our spawn are campers
-SALLY_HEALTH: float = 0.6             # step off the spawn to fight only with at least this share of health
+SPAWN_GUARD_RADIUS: int = 4  # enemies this close to us while we stand on our spawn are campers
+SALLY_HEALTH: float = 0.6  # step off the spawn to fight only with at least this share of health
 
-WARD_BUSH_WAIT: int = 8               # with no bush in reach, wait this many rounds before warding open ground
+WARD_BUSH_WAIT: int = 8  # with no bush in reach, wait this many rounds before warding open ground
 
 # Fuel (2.5M a turn): running out loses the next turn. Optional work is skipped when a turn is already heavy.
-OPTIONAL_FUEL: int = 1_000_000        # less left than this: no travel dash, no landing-dash search (one turn later)
-TURN_REST_FUEL: int = 900_000         # kept for the rest of a turn (a walk, a hit, a ward) after a rescore step
-RESCORE_DELAY_MAX: int = 5            # a scheduled rescore waits for fuel by no more than this many rounds
-WALKS_FRESH: int = 2                  # walks to the groups measured this many rounds ago are still used for scoring
-
+OPTIONAL_FUEL: int = 1_000_000  # less left than this: no travel dash, no landing-dash search (one turn later)
+TURN_REST_FUEL: int = 900_000  # kept for the rest of a turn (a walk, a hit, a ward) after a rescore step
+RESCORE_DELAY_MAX: int = 5  # a scheduled rescore waits for fuel by no more than this many rounds
+WALKS_FRESH: int = 2  # walks to the groups measured this many rounds ago are still used for scoring
 
 
 def distance(a: Vec2, b: Vec2) -> int:
@@ -120,17 +118,25 @@ def tiles_around(position: Vec2, radius: float) -> Bitboard:
 def blocked_tiles() -> Bitboard:
     """Tiles we cannot step onto right now (our own tile is left free)."""
     # Cached terrain plus what we see now; ``|`` makes a new board, so the cache is never touched.
-    blocked: Bitboard = (static_blocked_tiles() | cambc.vision.champion_tiles()
-                         | cambc.vision.camp_tiles() | cambc.vision.teleport_tiles())
+    blocked: Bitboard = (
+        static_blocked_tiles()
+        | cambc.vision.champion_tiles()
+        | cambc.vision.camp_tiles()
+        | cambc.vision.teleport_tiles()
+    )
     position: Vec2 = cambc.me().position()
     if position.x >= 0:  # (-1, -1): killed earlier in our own turn; setting it raises "Invalid metadata"
         blocked.set(position, False)
     return blocked
 
 
-def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
-                         caster: Optional[casting.Caster] = None, dash_far: int = 0,
-                         hop: Optional[Callable[[Vec2], bool]] = None) -> bool:
+def move_towards_closest(
+    goals: Bitboard,
+    avoid: Optional[Bitboard] = None,
+    caster: Optional[casting.Caster] = None,
+    dash_far: int = 0,
+    hop: Optional[Callable[[Vec2], bool]] = None,
+) -> bool:
     """Take one step towards the nearest set tile in ``goals``.
 
     ``avoid``: extra tiles treated as walls (e.g. camp spawn tiles waiting to respawn, which we
@@ -153,19 +159,30 @@ def move_towards_closest(goals: Bitboard, avoid: Optional[Bitboard] = None,
     if avoid is not None:
         blocked |= avoid
         blocked.set(origin, False)
-    goals &= (~blocked | cambc.vision.camp_tiles())
+    goals &= ~blocked | cambc.vision.camp_tiles()
     if goals.is_empty():
         return False
     # A dash is worth looking at only when ready and the goals aren't close (Chebyshev, no field needed).
-    dashing: bool = (caster is not None and caster.has(casting.DASH) is not None
-                     and (goals & tiles_around(origin, dash_far)).is_empty()
-                     and cambc.fuel_remaining() >= OPTIONAL_FUEL)
+    dashing: bool = (
+        caster is not None
+        and caster.has(casting.DASH) is not None
+        and (goals & tiles_around(origin, dash_far)).is_empty()
+        and cambc.fuel_remaining() >= OPTIONAL_FUEL
+    )
     # A hop only pays across terrain: look for one only with a wall or hole in a crystal's reach.
-    hopping: bool = (hop is not None and cambc.fuel_remaining() >= OPTIONAL_FUEL
-                     and not (static_blocked_tiles() & tiles_around(origin, consumables.HOP_RANGE)).is_empty())
+    hopping: bool = (
+        hop is not None
+        and cambc.fuel_remaining() >= OPTIONAL_FUEL
+        and not (static_blocked_tiles() & tiles_around(origin, consumables.HOP_RANGE)).is_empty()
+    )
     # The SDK's move_towards knows nothing about ``avoid``, so only shortcut without it.
-    if (not dashing and not hopping and avoid is None and goals.count() == 1
-            and not blocked.is_set(goals.positions()[0])):
+    if (
+        not dashing
+        and not hopping
+        and avoid is None
+        and goals.count() == 1
+        and not blocked.is_set(goals.positions()[0])
+    ):
         return try_move(lambda: me.move_towards(goals.positions()[0]))
 
     # Expand from the goals until our current tile is reached.
@@ -300,8 +317,7 @@ def static_blocked_tiles() -> Bitboard:
     """Terrain we can never walk on: walls, holes, altars and the enemy spawn. Cached: never mutate it."""
     walls: Bitboard = game_map.walls()
     if not _static_blocked or _static_blocked[0] is not walls:
-        _static_blocked[:] = [walls, walls | game_map.holes() | game_map.altars()
-                              | game_map.spawn_region(Team.ENEMY)]
+        _static_blocked[:] = [walls, walls | game_map.holes() | game_map.altars() | game_map.spawn_region(Team.ENEMY)]
     return _static_blocked[1]
 
 
@@ -370,8 +386,11 @@ def allied_health(me: Champion, radius: int, health_share: float) -> float:
     for ally in allies:
         try:
             health: float = ally.health()
-            if (int(ally) != int(me) and distance(position, ally.position()) <= radius
-                    and health >= health_share * ally.max_health()):
+            if (
+                int(ally) != int(me)
+                and distance(position, ally.position()) <= radius
+                and health >= health_share * ally.max_health()
+            ):
                 total += health
         except cambc.Error:
             continue
@@ -388,8 +407,11 @@ def ready_allies(me: Champion, radius: int, health_share: float) -> int:
         return 0  # an ally on a visible tile died this turn [04sanctum: "No visible entity of this kind..."]
     for ally in allies:
         try:
-            if (int(ally) != int(me) and distance(position, ally.position()) <= radius
-                    and ally.health() >= health_share * ally.max_health()):
+            if (
+                int(ally) != int(me)
+                and distance(position, ally.position()) <= radius
+                and ally.health() >= health_share * ally.max_health()
+            ):
                 count += 1
         except cambc.Error:
             continue  # left vision mid-turn
@@ -552,63 +574,63 @@ def camp_kinds(group: CampGroup) -> list:
 class Bot:
     # Per-champion state survives between turns.
     shop_order: Optional[list[tuple[int, str]]]  # emblems to complete, in order (see shopping.py)
-    shop_stack: int                     # family stacked once shop_order is done (Bruiser or Power)
-    shop_items: list[tuple[int, str]]   # every (family, stat) we may buy: shop_order plus the stack cycle
+    shop_stack: int  # family stacked once shop_order is done (Bruiser or Power)
+    shop_items: list[tuple[int, str]]  # every (family, stat) we may buy: shop_order plus the stack cycle
     spawn_fields: Optional[tuple[cambc.DistanceField, cambc.DistanceField]]  # walk from our / their spawn
-    going_home: bool                    # too hurt to fight near enemies: head home to heal (see retreat)
-    ward_ready_since: Optional[int]     # round our ward charge came back (we wait a little for a bush)
-    camp_layout: Optional[CampLayout]   # filled once by farm_camps, see CampLayout above
-    respawn_at: dict[int, int]          # camp group index -> round number it respawns
-    focused_altar: Optional[Vec2]       # altar we are heading to / tributing at. None when not depositing
-    retreating: bool                    # this turn we were going home (recall / walk / heal on spawn)
-    respawn_blockers: Bitboard          # last farm scan: spawn tiles of visible respawning groups (keep off)
-    target: Optional[int]               # camp group index we are farming (claimed in shared memory)
-    target_round: int                   # round we last chose or re-checked the target
-    opened: bool                        # the draft's opening target has been tried
-    stuck_turns: int                    # turns in a row we neither moved nor attacked while farming
-    avoid_until: dict[int, int]         # group index -> round until which we leave it alone
-    group_rewards: Optional[list[tuple[int, float]]]   # per group: (health, value), read once
-    group_kinds: list                   # per group: camp types, read once (from the draft plan or the engine)
-    group_mix: list[tuple]              # per group: its camp types as sorted ints (groups alike share dangers)
-    walks: list[int]                    # walking distance to each group at the last scoring
-    walks_round: int                    # round ``walks`` was measured (-1: never)
-    walks_from: Optional[Vec2]          # tile ``walks`` was measured from (still exact while we stand on it)
-    no_target_turns: int                # turns in a row farm_camps had no target (see take_turn's last step)
-    crystal: bool                       # we carry a teleport crystal (bought on spawn, used by hop)
-    hops_pay: bool                      # crystals pay off on this map (consumables.hops_pay, read until set)
-    scoring_next: bool                  # no target: the walks are measured, the scoring waits for next turn's fuel
-    walk_cost: int                      # fuel our last measure_walks took (0: not measured yet)
-    spawn_health: Optional[float]       # our health last turn if we were on our spawn then (see retreat)
-    pre_recall: bool                    # the recall we are channelling was started at the end of last turn
-    score_cost: int                     # fuel our last score_groups took (0: not measured yet)
+    going_home: bool  # too hurt to fight near enemies: head home to heal (see retreat)
+    ward_ready_since: Optional[int]  # round our ward charge came back (we wait a little for a bush)
+    camp_layout: Optional[CampLayout]  # filled once by farm_camps, see CampLayout above
+    respawn_at: dict[int, int]  # camp group index -> round number it respawns
+    focused_altar: Optional[Vec2]  # altar we are heading to / tributing at. None when not depositing
+    retreating: bool  # this turn we were going home (recall / walk / heal on spawn)
+    respawn_blockers: Bitboard  # last farm scan: spawn tiles of visible respawning groups (keep off)
+    target: Optional[int]  # camp group index we are farming (claimed in shared memory)
+    target_round: int  # round we last chose or re-checked the target
+    opened: bool  # the draft's opening target has been tried
+    stuck_turns: int  # turns in a row we neither moved nor attacked while farming
+    avoid_until: dict[int, int]  # group index -> round until which we leave it alone
+    group_rewards: Optional[list[tuple[int, float]]]  # per group: (health, value), read once
+    group_kinds: list  # per group: camp types, read once (from the draft plan or the engine)
+    group_mix: list[tuple]  # per group: its camp types as sorted ints (groups alike share dangers)
+    walks: list[int]  # walking distance to each group at the last scoring
+    walks_round: int  # round ``walks`` was measured (-1: never)
+    walks_from: Optional[Vec2]  # tile ``walks`` was measured from (still exact while we stand on it)
+    no_target_turns: int  # turns in a row farm_camps had no target (see take_turn's last step)
+    crystal: bool  # we carry a teleport crystal (bought on spawn, used by hop)
+    hops_pay: bool  # crystals pay off on this map (consumables.hops_pay, read until set)
+    scoring_next: bool  # no target: the walks are measured, the scoring waits for next turn's fuel
+    walk_cost: int  # fuel our last measure_walks took (0: not measured yet)
+    spawn_health: Optional[float]  # our health last turn if we were on our spawn then (see retreat)
+    pre_recall: bool  # the recall we are channelling was started at the end of last turn
+    score_cost: int  # fuel our last score_groups took (0: not measured yet)
     # Fuel: a list lookup costs ~1k fuel here and an engine call several k, so what never changes is kept.
-    allies: Optional[list[Champion]]    # allied champions sorted by id (the roster never changes)
-    rank: Optional[int]                 # our claim byte (see farming.ally_rank); valid once allies is set
-    capture_keys: list[tuple[int, int]] # per claim byte: that champion's farming.capture_key
-    group_tiles: list[list[Vec2]]       # per group: its spawn tiles, read with camp_layout
-    group_cells: list[list[int]]        # per group: row-major indices of those tiles (for distance buffers)
-    group_reads: list[Callable]         # per group: reads its tiles' values from a buffer in one call
-    cell_group: dict[int, int]          # row-major index of a camp spawn tile -> its group
+    allies: Optional[list[Champion]]  # allied champions sorted by id (the roster never changes)
+    rank: Optional[int]  # our claim byte (see farming.ally_rank); valid once allies is set
+    capture_keys: list[tuple[int, int]]  # per claim byte: that champion's farming.capture_key
+    group_tiles: list[list[Vec2]]  # per group: its spawn tiles, read with camp_layout
+    group_cells: list[list[int]]  # per group: row-major indices of those tiles (for distance buffers)
+    group_reads: list[Callable]  # per group: reads its tiles' values from a buffer in one call
+    cell_group: dict[int, int]  # row-major index of a camp spawn tile -> its group
     map_width: int
-    zones: list[int]                    # per group: map-plan zone, read with group_rewards
-    late: list[bool]                    # per group: only farm late (monoliths), read with group_rewards
-    prizes: set[int]                    # groups the draft marked as prizes (draft.prize_groups)
-    last_damage: float                  # our damage per turn to camps, from the last scoring
-    lone_risk: list[bool]               # per group: no party of ours can clear it (party_size is None)
-    rally_turns: int                    # turns we have waited for squad mates at our target
+    zones: list[int]  # per group: map-plan zone, read with group_rewards
+    late: list[bool]  # per group: only farm late (monoliths), read with group_rewards
+    prizes: set[int]  # groups the draft marked as prizes (draft.prize_groups)
+    last_damage: float  # our damage per turn to camps, from the last scoring
+    lone_risk: list[bool]  # per group: no party of ours can clear it (party_size is None)
+    rally_turns: int  # turns we have waited for squad mates at our target
     dangers_for: Optional[tuple[float, float, float]]  # (damage, damage-taken factor, max health) of the caches below
-    dangers: list[float]                # per group: damage it deals us while we clear it
-    parties: list[Optional[int]]        # per group: champions needed to clear it (farming.party_size)
+    dangers: list[float]  # per group: damage it deals us while we clear it
+    parties: list[Optional[int]]  # per group: champions needed to clear it (farming.party_size)
     home_altar_board: Optional[Bitboard]  # home_altars(), made once (never mutate it)
-    caster: Optional[casting.Caster]    # our ability slots, read once (see casting.py)
-    melee_reach: int                    # our basic attack range, read once
-    bank_stuck: int                     # turns in a row deposit() could not step towards focused_altar
-    bank_trail: list[tuple[int, int]]   # our last BANK_TRAIL tiles while walking to an altar
+    caster: Optional[casting.Caster]  # our ability slots, read once (see casting.py)
+    melee_reach: int  # our basic attack range, read once
+    bank_stuck: int  # turns in a row deposit() could not step towards focused_altar
+    bank_trail: list[tuple[int, int]]  # our last BANK_TRAIL tiles while walking to an altar
     blocked_altars: dict[tuple[int, int], int]  # altar (x, y) -> round until which we don't try to bank there
-    capture_turns: int                  # turns in a row standing on a capturable group's tiles
-    altar_gates: Optional[set[int]]     # groups whose camps stand on every free tile next to a home altar
-    tile_fights: dict[int, bool]        # row-major index of a camp tile -> its camp hits back (see fighters)
-    herd_groups: Optional[set[int]]     # groups that may be herds (farming.jackpots, by share and strength), read once
+    capture_turns: int  # turns in a row standing on a capturable group's tiles
+    altar_gates: Optional[set[int]]  # groups whose camps stand on every free tile next to a home altar
+    tile_fights: dict[int, bool]  # row-major index of a camp tile -> its camp hits back (see fighters)
+    herd_groups: Optional[set[int]]  # groups that may be herds (farming.jackpots, by share and strength), read once
 
     def __init__(self) -> None:
         self.shop_order = None
@@ -698,10 +720,10 @@ class Bot:
         me: Champion = cambc.me()
         if not me.is_alive():
             self.drop_target()  # dead: free our camp for the others
-            self.buy_items()    # the dead can still shop
+            self.buy_items()  # the dead can still shop
             return
         if game_map.spawn_region(Team.ALLY).is_set(me.position()):
-            self.buy_items()    # every spawn visit: spend everything (section 5)
+            self.buy_items()  # every spawn visit: spend everything (section 5)
         self.take_turn()
         self.place_ward()
         self.start_pre_recall(me)
@@ -714,8 +736,14 @@ class Bot:
             return
         try:
             position: Vec2 = me.position()
-            if (position.x < 0 or game_map.spawn_region(Team.ALLY).is_set(position) or me.is_recalling()
-                    or me.is_submitting_gems() or me.is_teleporting() or me.buffs().has_stun()):
+            if (
+                position.x < 0
+                or game_map.spawn_region(Team.ALLY).is_set(position)
+                or me.is_recalling()
+                or me.is_submitting_gems()
+                or me.is_teleporting()
+                or me.buffs().has_stun()
+            ):
                 return
             if not is_safe_to_recall():
                 return
@@ -734,8 +762,11 @@ class Bot:
         position: Vec2 = me.position()
         home: bool = health < RECALL_HEALTH_FRACTION * max_health or self.going_home
         if not home and gold >= GOLD_TRIP and health < GOLD_TRIP_HEALTH * max_health and self.focused_altar is None:
-            home = (self.camp_layout is not None and not self.camp_layout[0].is_set(position)
-                    and (cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)).is_empty())
+            home = (
+                self.camp_layout is not None
+                and not self.camp_layout[0].is_set(position)
+                and (cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)).is_empty()
+            )
         if not home and self.no_target_turns >= IDLE_TURNS and me.gem_count() == 0:
             home = gold >= SHOP_MIN_GOLD
         return home and not self.short_walk_home(me, sooner=1) and is_safe_to_recall()
@@ -799,8 +830,7 @@ class Bot:
         # Decide on banking first: a healthy champion carrying gems to the altar doesn't back off
         # (damage doesn't stop a tribute), otherwise an enemy camping the altar keeps us from banking.
         self.choose_altar()
-        banking: bool = (self.focused_altar is not None
-                         and me.health() >= BANK_UNDER_FIRE_HEALTH * me.max_health())
+        banking: bool = self.focused_altar is not None and me.health() >= BANK_UNDER_FIRE_HEALTH * me.max_health()
 
         # Priority 1: fight with numbers, or back off when outnumbered
         if enemies and not banking and self.fight(enemies):
@@ -835,8 +865,9 @@ class Bot:
             if self.deposit():
                 return
         # Go home and turn our gold into items (when idle, one shard is reason enough).
-        if (me.gold_count() >= (SHOP_MIN_GOLD if idle else RECALL_GOLD)
-                and not game_map.spawn_region(Team.ALLY).is_set(me.position())):
+        if me.gold_count() >= (SHOP_MIN_GOLD if idle else RECALL_GOLD) and not game_map.spawn_region(Team.ALLY).is_set(
+            me.position()
+        ):
             if self.short_walk_home(me):
                 self.retreating = move_towards_closest(game_map.spawn_region(Team.ALLY).copy(), caster=self.kit())
             elif is_safe_to_recall():
@@ -922,8 +953,9 @@ class Bot:
                 if distance(tile, altar) > consumables.LOCK_ENEMY_RANGE:
                     continue
                 with contextlib.suppress(cambc.Error):  # enemy out of sight by now, or the engine refuses the lock
-                    if (consumables.must_lock(score, enemy.gem_count())
-                            and me.consumables()[int(consumables.LOCK)].use(altar)):
+                    if consumables.must_lock(score, enemy.gem_count()) and me.consumables()[int(consumables.LOCK)].use(
+                        altar
+                    ):
                         return True
         return False
 
@@ -1035,8 +1067,11 @@ class Bot:
         heal every turn and we can't step there: no fight to take or run from)."""
         position: Vec2 = me.position()
         theirs: Bitboard = game_map.spawn_region(Team.ENEMY)
-        return [(enemy, tile) for enemy, tile in located(get_visible_enemies())
-                if distance(position, tile) <= REACH_RADIUS and not theirs.is_set(tile)]
+        return [
+            (enemy, tile)
+            for enemy, tile in located(get_visible_enemies())
+            if distance(position, tile) <= REACH_RADIUS and not theirs.is_set(tile)
+        ]
 
     def back_off(self, me: Champion, seen: list[tuple[Champion, Vec2]]) -> None:
         """Step away from the enemies in ``seen`` towards our spawn. A melee champion swings first: after its step
@@ -1058,8 +1093,7 @@ class Bot:
             danger |= tiles_around(tile, 1)
         spawn: Bitboard = game_map.spawn_region(Team.ALLY)
         # Kite: a dash puts two free tiles between us.
-        if not (move_towards_closest(spawn.copy(), avoid=danger, caster=self.kit())
-                or self.step_away(me, seen)):
+        if not (move_towards_closest(spawn.copy(), avoid=danger, caster=self.kit()) or self.step_away(me, seen)):
             move_towards_closest(spawn.copy(), caster=self.kit())
         attack_first_in_range(enemies)  # a ranged champion that could not step; a melee one after a dash
 
@@ -1155,8 +1189,11 @@ class Bot:
             self.buy_shards(me, gold)
             gold = me.gold_count()
         lock = consumables.LOCK
-        if (consumables.wants_lock(gold, cambc.global_submitted_gems(Team.ENEMY), lock.cost())
-                and consumables.carried(me, lock) < 1 and me.can_buy(lock)):
+        if (
+            consumables.wants_lock(gold, cambc.global_submitted_gems(Team.ENEMY), lock.cost())
+            and consumables.carried(me, lock) < 1
+            and me.can_buy(lock)
+        ):
             me.buy(lock)
 
     def buy_shards(self, me: Champion, gold: int) -> None:
@@ -1198,12 +1235,16 @@ class Bot:
         # is no reason to stop, count heads or turn back.
         # An enemy on its own spawn heals every turn and we can't step there: no fight to take or run from.
         theirs: Bitboard = game_map.spawn_region(Team.ENEMY)
-        seen: list[tuple[Champion, Vec2]] = [(enemy, tile) for enemy, tile in located(enemies)
-                                             if distance(position, tile) <= REACH_RADIUS and not theirs.is_set(tile)]
+        seen: list[tuple[Champion, Vec2]] = [
+            (enemy, tile)
+            for enemy, tile in located(enemies)
+            if distance(position, tile) <= REACH_RADIUS and not theirs.is_set(tile)
+        ]
         if not seen:
             return False
-        low: list[Champion] = [enemy for enemy, _ in seen
-                               if health_or(enemy, float("inf")) <= LOW_TARGET_HITS * me.strength()]
+        low: list[Champion] = [
+            enemy for enemy, _ in seen if health_or(enemy, float("inf")) <= LOW_TARGET_HITS * me.strength()
+        ]
 
         # We count too: an even fight is taken (Mite: 28% of its contact turns are even, and outnumbered it still
         # attacks 39% of the time). Turning our back on an even fight only gets us hit on the way home. Heads alone
@@ -1218,8 +1259,10 @@ class Bot:
                 return True
             # hit() sorted ``targets`` weakest first: keep that order so ties go to the weakest.
             tiles: dict[int, Vec2] = {int(enemy): tile for enemy, tile in seen}
-            spot: Vec2 = min((tiles[int(enemy)] for enemy in targets if int(enemy) in tiles),
-                             key=lambda tile: distance(position, tile))
+            spot: Vec2 = min(
+                (tiles[int(enemy)] for enemy in targets if int(enemy) in tiles),
+                key=lambda tile: distance(position, tile),
+            )
             gap: int = distance(position, spot)
             if gap > max(CHASE_RANGE, self.melee_reach + 2) or self.on_enemy_side(spot):
                 return False
@@ -1358,8 +1401,11 @@ class Bot:
         # An enemy on its own spawn isn't camping ours: where the spawns touch (00reverse-spiral, 00rushbait-v2) both
         # teams stood on their spawns hitting each other for 2,000 rounds, healed every turn, and nobody farmed.
         theirs: Bitboard = game_map.spawn_region(Team.ENEMY)
-        campers: list[Champion] = [enemy for enemy, tile in located(get_visible_enemies())
-                                   if distance(position, tile) <= SPAWN_GUARD_RADIUS and not theirs.is_set(tile)]
+        campers: list[Champion] = [
+            enemy
+            for enemy, tile in located(get_visible_enemies())
+            if distance(position, tile) <= SPAWN_GUARD_RADIUS and not theirs.is_set(tile)
+        ]
         if not campers:
             return False
 
@@ -1401,8 +1447,13 @@ class Bot:
         Prefer a bush in reach (bushes hide enemies), closest to the camp we farm; else the tile closest to it.
         """
         me: Champion = cambc.me()
-        if (not me.is_alive() or me.is_recalling() or me.is_submitting_gems() or me.is_teleporting()
-                or me.ward_cooldown() > 0):
+        if (
+            not me.is_alive()
+            or me.is_recalling()
+            or me.is_submitting_gems()
+            or me.is_teleporting()
+            or me.ward_cooldown() > 0
+        ):
             self.ward_ready_since = None
             return
         now: int = cambc.round_number()
@@ -1462,14 +1513,16 @@ class Bot:
             self.group_tiles = [tiles.positions() for _, tiles in groups]
             self.group_cells = [[tile.y * width + tile.x for tile in tiles] for tiles in self.group_tiles]
             # itemgetter with several indices returns a tuple; with one, a single value: wrap it the same way.
-            self.group_reads = [operator.itemgetter(*cells) if len(cells) > 1 else operator.itemgetter(cells[0])
-                                for cells in self.group_cells]
+            self.group_reads = [
+                operator.itemgetter(*cells) if len(cells) > 1 else operator.itemgetter(cells[0])
+                for cells in self.group_cells
+            ]
             self.cell_group = {cell: i for i, cells in enumerate(self.group_cells) for cell in cells}
 
         spawns, groups = self.camp_layout
         goals_by_group: dict[int, Bitboard] = {}  # visible groups: the tiles to walk to
-        capturing: Bitboard = cambc.Bitboard()   # spawn tiles of visible groups with a reward to capture
-        blockers: Bitboard = cambc.Bitboard()    # spawn tiles of visible groups waiting to respawn
+        capturing: Bitboard = cambc.Bitboard()  # spawn tiles of visible groups with a reward to capture
+        blockers: Bitboard = cambc.Bitboard()  # spawn tiles of visible groups waiting to respawn
         visible: Bitboard = cambc.vision.visible_tiles()
         live_camps: Bitboard = cambc.vision.camp_tiles()
 
@@ -1520,14 +1573,14 @@ class Bot:
         if not yielded.is_empty():
             capturing &= ~yielded
             blockers |= yielded
-        goals: Bitboard = (goals_by_group.get(target, groups[target][1]) if target is not None
-                           else cambc.Bitboard())
+        goals: Bitboard = goals_by_group.get(target, groups[target][1]) if target is not None else cambc.Bitboard()
 
         # Standing on a respawning group's tile blocks its respawn: step off it, towards our goal
         # if we have one (stepping off "anywhere" can lead straight back onto it next turn).
         if blockers.is_set(position):
-            if (not move_towards_closest(goals.copy(), avoid=blockers)
-                    and not move_towards_closest(tiles_around(position, 1) & ~spawns, avoid=blockers)):
+            if not move_towards_closest(goals.copy(), avoid=blockers) and not move_towards_closest(
+                tiles_around(position, 1) & ~spawns, avoid=blockers
+            ):
                 # Boxed in by the group's own tiles (the middle of a group three wide, or a corner): walk across
                 # them. [04standing-stones: a squad mate stood in the middle of our biggest group for 1,600 rounds,
                 # and it could never respawn.]
@@ -1567,8 +1620,11 @@ class Bot:
             return True
 
         # Waiting for our prize to respawn: stand next to it (on it would block the respawn) and be first there.
-        if (target in self.prizes and self.respawn_at.get(target, 0) > now
-                and min(distance(position, tile) for tile in self.group_tiles[target]) <= PRIZE_HOLD_RANGE):
+        if (
+            target in self.prizes
+            and self.respawn_at.get(target, 0) > now
+            and min(distance(position, tile) for tile in self.group_tiles[target]) <= PRIZE_HOLD_RANGE
+        ):
             self.stuck_turns = 0
             return True
 
@@ -1589,15 +1645,15 @@ class Bot:
                 acted = self.hit(self.camps_to_hit(target), True) or acted
         # Walking to a far target: dash along the way (Heart of Ruin keeps its dash for the opener when close).
         far: int = casting.OPENER_KEEP if self.kit().landing_dash else casting.TRAVEL_DASH_MIN
-        if move_towards_closest(fighters.copy(), avoid=blockers, caster=self.kit(), dash_far=far,
-                                hop=self.hopper()):
+        if move_towards_closest(fighters.copy(), avoid=blockers, caster=self.kit(), dash_far=far, hop=self.hopper()):
             self.hit(self.camps_to_hit(target), True)
             acted = True
         elif not acted and me.is_alive():
             if self.hit(self.camps_to_hit(target), True):
                 acted = True  # no step to take: whatever is in range, clusters included
-            elif ((goals & tiles_around(me.position(), 1) & live_camps).is_empty()
-                  and self.break_through(fighters.copy(), avoid=blockers)):
+            elif (goals & tiles_around(me.position(), 1) & live_camps).is_empty() and self.break_through(
+                fighters.copy(), avoid=blockers
+            ):
                 acted = True
         if not me.is_alive():
             return True  # killed during our own turn (e.g. Ren's retaliation): nothing left to check
@@ -1656,17 +1712,21 @@ class Bot:
         fair: Bitboard = (group_tiles & live) | awake  # what we may hit without waking another group
 
         # Landing dash (Heart of Ruin) once a camp is within dash reach + landing radius (3 tiles).
-        if (caster.landing_dash and caster.has(casting.DASH) is not None
-                and not (fair & tiles_around(position, 3)).is_empty()
-                and cambc.fuel_remaining() >= OPTIONAL_FUEL
-                and caster.land_dash(me, fair, live & ~fair, ~(blocked_tiles() | self.respawn_blockers))):
+        if (
+            caster.landing_dash
+            and caster.has(casting.DASH) is not None
+            and not (fair & tiles_around(position, 3)).is_empty()
+            and cambc.fuel_remaining() >= OPTIONAL_FUEL
+            and caster.land_dash(me, fair, live & ~fair, ~(blocked_tiles() | self.respawn_blockers))
+        ):
             return True
 
         in_reach: Bitboard = fair & tiles_around(position, casting.SHIELD_RADIUS)
         stun: Optional[casting.Slot] = caster.has(casting.CC)
         # A pure stun (Cassi) is only for awake camps biting a hurt champion: don't read camps for it otherwise.
-        stun_wanted: bool = stun is not None and (stun.modifier > 0 or (
-            not (awake & in_reach).is_empty() and self.someone_hurt(me)))
+        stun_wanted: bool = stun is not None and (
+            stun.modifier > 0 or (not (awake & in_reach).is_empty() and self.someone_hurt(me))
+        )
         if not in_reach.is_empty() and (caster.has(casting.DAMAGE) or caster.has(casting.AOE) or stun_wanted):
             camps: list[tuple[Unit, Vec2]] = list(camps_on(in_reach))
             camps.sort(key=self.camp_key)  # spells go on the monsters, not on a 120-health cluster
@@ -1702,8 +1762,13 @@ class Bot:
         in_range: Bitboard = (tiles | awake) & reach
         if in_range.is_empty():
             return []  # nothing we could hit
-        if (fighters is not None and me.can_move() and (fighters & reach).is_empty()
-                and (fighters & awake).is_empty() and not (tiles & cambc.vision.camp_tiles() & ~fighters).is_empty()):
+        if (
+            fighters is not None
+            and me.can_move()
+            and (fighters & reach).is_empty()
+            and (fighters & awake).is_empty()
+            and not (tiles & cambc.vision.camp_tiles() & ~fighters).is_empty()
+        ):
             in_range = awake & ~tiles & reach  # only its sleeping clusters in range: walk on to the monsters
             if in_range.is_empty():
                 return []
@@ -1771,11 +1836,14 @@ class Bot:
         walk: int = self.walks[target] if target is not None and target < len(self.walks) else 0
         # A prize is held: wait for it rather than leave it to the enemy (Mite re-takes 00anvil's gem groups every
         # 55-80 rounds; we left after each capture and came back 60-120 rounds later, after the enemy).
-        held: bool = (target is not None and target in self.prizes
-                      and self.respawn_at.get(target, 0) <= now + PRIZE_WAIT_ROUNDS)
-        if target is not None and ((self.respawn_at.get(target, 0) > now + walk and not held)
-                                   or self.avoid_until.get(target, 0) > now
-                                   or claimed.get(target, 0) >= self.party_for(target)):
+        held: bool = (
+            target is not None and target in self.prizes and self.respawn_at.get(target, 0) <= now + PRIZE_WAIT_ROUNDS
+        )
+        if target is not None and (
+            (self.respawn_at.get(target, 0) > now + walk and not held)
+            or self.avoid_until.get(target, 0) > now
+            or claimed.get(target, 0) >= self.party_for(target)
+        ):
             target = None
 
         # A rescore is a walk field to every group plus the scoring of every group: up to ~2M fuel on a big map,
@@ -1814,8 +1882,11 @@ class Bot:
                 target = opening if opening in scores else best
             else:
                 # Switch when we have no valid target, or when the best is clearly better (no flip-flopping).
-                if (target is None or target not in scores
-                        or (best is not None and scores[best] >= SWITCH_FACTOR * scores[target])):
+                if (
+                    target is None
+                    or target not in scores
+                    or (best is not None and scores[best] >= SWITCH_FACTOR * scores[target])
+                ):
                     target = best
 
         if target != self.target:
@@ -1899,9 +1970,11 @@ class Bot:
                 continue
             walk: int = self.walks[group]
             clear: float = self.group_rewards[group][0] / self.last_damage if self.group_rewards else wait
-            if (self.respawn_at.get(group, 0) <= now + walk
-                    and 2 * walk + clear + farming.CAPTURE_TURNS + SIDE_TRIP_SLACK <= wait
-                    and (trip is None or score > scores[trip])):
+            if (
+                self.respawn_at.get(group, 0) <= now + walk
+                and 2 * walk + clear + farming.CAPTURE_TURNS + SIDE_TRIP_SLACK <= wait
+                and (trip is None or score > scores[trip])
+            ):
                 trip = group
         return best if trip is None else trip
 
@@ -1926,8 +1999,10 @@ class Bot:
         can clear them changes with our items (lone_risk)."""
         if self.herd_groups is None:
             self.herd_groups = {
-                group for group in farming.jackpots(self.group_mix, self.zones)
-                if farming.group_strength(self.group_mix[group]) <= farming.HERD_MAX_STRENGTH}
+                group
+                for group in farming.jackpots(self.group_mix, self.zones)
+                if farming.group_strength(self.group_mix[group]) <= farming.HERD_MAX_STRENGTH
+            }
         if not self.herd_groups:
             return self.herd_groups
         return {group for group in self.herd_groups if group < len(self.lone_risk) and self.lone_risk[group]}
@@ -1947,8 +2022,12 @@ class Bot:
                     groups: set[Optional[int]] = {self.cell_group.get(tile.y * width + tile.x) for tile in free}
                     if free and None not in groups:
                         rewards: list[tuple[int, float]] = self.group_rewards
-                        gates.add(min((group for group in groups if group is not None),
-                                      key=lambda group: (rewards[group][0], group)))
+                        gates.add(
+                            min(
+                                (group for group in groups if group is not None),
+                                key=lambda group: (rewards[group][0], group),
+                            )
+                        )
             self.altar_gates = gates
         return self.altar_gates
 
@@ -1976,8 +2055,9 @@ class Bot:
             else:
                 self.group_kinds = [camp_kinds(group) for group, _ in groups]
                 # Plain-int keys: hashing camp-type enums costs far more fuel. None (unreadable) sorts as -1.
-                self.group_mix = [tuple(sorted(-1 if kind is None else int(kind) for kind in kinds))
-                                  for kinds in self.group_kinds]
+                self.group_mix = [
+                    tuple(sorted(-1 if kind is None else int(kind) for kind in kinds)) for kinds in self.group_kinds
+                ]
             # Most groups share a mix (a lone wolf, a gem cluster...): work each reward out once.
             reward_of: dict[tuple, tuple[int, float]] = {}
             for mix in self.group_mix:
@@ -2020,8 +2100,11 @@ class Bot:
                     by_mix[mix] = danger, farming.squad_size(mix, alone, bodies), alone is None
                 danger, party, risky = by_mix[mix]
                 self.lone_risk.append(risky)
-                if (party is not None and len(self.parties) in self.prizes
-                        and not any(kind in farming.MONSTERS for kind in mix)):
+                if (
+                    party is not None
+                    and len(self.parties) in self.prizes
+                    and not any(kind in farming.MONSTERS for kind in mix)
+                ):
                     # A prize of clusters goes to whoever clears it first: a big one gets a party that clears it
                     # fast (00vault: 49 gem clusters). Monster groups keep their squads (squad_size).
                     party = max(party, farming.prize_party(self.group_rewards[len(self.parties)][0], damage, bodies))
@@ -2032,14 +2115,45 @@ class Bot:
         if now >= farming.HERD_ROUND:
             gates = gates | self.herds()
         scores: dict[int, float] = farming.score_groups(
-            self.group_rewards, walks, self.zones, self.late, self.respawn_at, excluded, now, damage, ahead,
-            self.dangers, me.health(), max_health, claimed, self.parties, gates, self.prizes, bodies)
+            self.group_rewards,
+            walks,
+            self.zones,
+            self.late,
+            self.respawn_at,
+            excluded,
+            now,
+            damage,
+            ahead,
+            self.dangers,
+            me.health(),
+            max_health,
+            claimed,
+            self.parties,
+            gates,
+            self.prizes,
+            bodies,
+        )
         if not scores and claimed:
             # Nothing we could clear with a party of our own damage: join a group a teammate fights (Mite fights in
             # squads) rather than stand idle [04standing-stones: Heart of Ruin stood still for 1,400 rounds].
             scores = farming.score_groups(
-                self.group_rewards, walks, self.zones, self.late, self.respawn_at, excluded, now, damage, ahead,
-                self.dangers, me.health(), max_health, claimed, self.parties, gates | set(claimed), self.prizes)
+                self.group_rewards,
+                walks,
+                self.zones,
+                self.late,
+                self.respawn_at,
+                excluded,
+                now,
+                damage,
+                ahead,
+                self.dangers,
+                me.health(),
+                max_health,
+                claimed,
+                self.parties,
+                gates | set(claimed),
+                self.prizes,
+            )
         return scores
 
     def walks_fresh(self, now: int) -> bool:
@@ -2166,19 +2280,21 @@ class Bot:
         if not stand.is_set(me.position()):
             dash: int = casting.TRAVEL_DASH_MIN
             hop: Optional[Callable[[Vec2], bool]] = self.hopper()
-            moved: bool = ((reach is not None and move_towards_closest(stand.copy(), avoid=reach, caster=self.kit(),
-                                                                       dash_far=dash, hop=hop))
-                           or move_towards_closest(stand.copy(), caster=self.kit(), dash_far=dash, hop=hop))
+            moved: bool = (
+                reach is not None
+                and move_towards_closest(stand.copy(), avoid=reach, caster=self.kit(), dash_far=dash, hop=hop)
+            ) or move_towards_closest(stand.copy(), caster=self.kit(), dash_far=dash, hop=hop)
             # Back on a tile we stood on a few turns ago is no progress: walks only see the camps in sight, so a
             # ring of camps looks open where we can't see it [02the-pack: carriers paced between two tiles all
             # game]. Then clear the way, counting unseen camp tiles as camps.
             spot: Vec2 = me.position()
             if moved and (spot.x, spot.y) in self.bank_trail:
                 moved = False
-            self.bank_trail = [*self.bank_trail[-(BANK_TRAIL - 1):], (spot.x, spot.y)]
+            self.bank_trail = [*self.bank_trail[-(BANK_TRAIL - 1) :], (spot.x, spot.y)]
             if not moved:
-                unseen: Optional[Bitboard] = (self.camp_layout[0] & ~cambc.vision.visible_tiles()
-                                              if self.camp_layout is not None else None)
+                unseen: Optional[Bitboard] = (
+                    self.camp_layout[0] & ~cambc.vision.visible_tiles() if self.camp_layout is not None else None
+                )
                 moved = self.break_through(stand.copy(), avoid=unseen)
             # No way there [01boss-battle: a monolith stands on the only tile next to the altar]: leave this altar
             # for a while and farm, rather than stand with the bag all game.
@@ -2230,8 +2346,7 @@ class Bot:
                 threats.append((tiles_around(tile, reach), strength))
         return threats
 
-    def tribute_under_fire(self, me: Champion, free: Bitboard,
-                           threats: list[tuple[Bitboard, float]]) -> Optional[Vec2]:
+    def tribute_under_fire(self, me: Champion, free: Bitboard, threats: list[tuple[Bitboard, float]]) -> Optional[Vec2]:
         """The altar tile in ``free`` where the awake camps hurt least, if a whole tribute there leaves us above
         RECALL_HEALTH_FRACTION; else None. Worst case: every camp in reach hits us every turn (they hit the
         nearest champion, so one fighting them takes it instead)."""

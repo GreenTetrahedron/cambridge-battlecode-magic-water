@@ -32,9 +32,7 @@ import cambc  # noqa: E402  (the fake, thanks to the path setup above)
 assert Path(cambc.__file__).is_relative_to(TESTS_DIR / "fakes"), "tests must run against the fake cambc"
 
 # Hypothesis profiles: quick by default, thorough in CI (HYPOTHESIS_PROFILE=ci).
-settings.register_profile(
-    "dev", max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow]
-)
+settings.register_profile("dev", max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 settings.register_profile(
     "ci", max_examples=400, deadline=None, suppress_health_check=[HealthCheck.too_slow], print_blob=True
 )

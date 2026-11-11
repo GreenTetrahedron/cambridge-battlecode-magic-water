@@ -312,8 +312,13 @@ def test_three_pick_cluster_heavy_map_still_opens_prospector() -> None:
 
 def test_plan_carries_camp_types_and_spawn_walks_per_group() -> None:
     plan = drafted_plan(lane_world())
-    assert plan.group_kinds == [(int(C.ELK),), (int(C.WOLF),), (int(C.GEM_CLUSTER),), (int(C.MONOLITH),),
-                                (int(C.GEM_CLUSTER), int(C.GEM_CLUSTER))]
+    assert plan.group_kinds == [
+        (int(C.ELK),),
+        (int(C.WOLF),),
+        (int(C.GEM_CLUSTER),),
+        (int(C.MONOLITH),),
+        (int(C.GEM_CLUSTER), int(C.GEM_CLUSTER)),
+    ]
     assert plan.spawn_walks is not None
     assert plan.spawn_walks[0] == 3 and plan.spawn_walks[4] == 6  # nearest camp of each group from x = 0
 
@@ -344,12 +349,12 @@ def test_refused_full_plan_falls_back_to_the_core_plan(monkeypatch: pytest.Monke
 def test_prize_groups_are_rich_quick_groups_in_the_middle() -> None:
     gem, wolf, elk = int(C.GEM_CLUSTER), int(C.WOLF), int(C.ELK)
     kinds = [
-        [gem] * 3,       # 0: middle, 3 gem clusters - the richest quick group (00anvil)
-        [gem] * 3,       # 1: just as rich, but in our own third
+        [gem] * 3,  # 0: middle, 3 gem clusters - the richest quick group (00anvil)
+        [gem] * 3,  # 1: just as rich, but in our own third
         [elk, gem, gem],  # 2: middle and rich, but an elk: a squad target, not a prize
-        [wolf] * 48,     # 3: middle, rich, nothing tougher than a wolf, but far too much health (02the-pack)
-        [gem],           # 4: middle, but a small share of the map's gems
-        [gem] * 49,      # 5: middle, 00vault's cluster vault (5,880 health)
+        [wolf] * 48,  # 3: middle, rich, nothing tougher than a wolf, but far too much health (02the-pack)
+        [gem],  # 4: middle, but a small share of the map's gems
+        [gem] * 49,  # 5: middle, 00vault's cluster vault (5,880 health)
     ]
     zones = [ZONE_MIDDLE, ZONE_OWN, ZONE_MIDDLE, ZONE_MIDDLE, ZONE_MIDDLE, ZONE_MIDDLE]
     late = [False] * len(kinds)
@@ -385,8 +390,9 @@ def test_openings_go_to_prizes_first_however_far() -> None:
 def test_a_big_prize_of_clusters_gets_a_party_of_openers() -> None:
     """00vault: 49 gem clusters take ~100 turns alone; the opponents that won there sent four champions."""
     gem, gold = int(C.GEM_CLUSTER), int(C.GOLD_CLUSTER)
-    slots = draft.opening_slots([0, 1], [False, False], [15, 3], [3.0, 1.0], [[gem] * 49, [gold]], 5,
-                                prizes={0}, healths=[5880, 120])
+    slots = draft.opening_slots(
+        [0, 1], [False, False], [15, 3], [3.0, 1.0], [[gem] * 49, [gold]], 5, prizes={0}, healths=[5880, 120]
+    )
     assert slots.count(0) == 4 and slots.count(1) == 1
 
 

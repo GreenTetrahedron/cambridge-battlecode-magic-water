@@ -310,7 +310,16 @@ In rough order of expected gain. Each one is Mite behaviour from the analysis fi
    as often as Mite's (1.29-1.52 a game against 1.56), and collects and banks a little more than Mite's.
    Focus fire is in (see "Fighting") but only reaches 69-74% of rounds on one target against Mite's 77%; Mite also
    chases one enemy for as long as it takes (00quarry: eight rounds), where we never chase more than 4 tiles or
-   into the enemy third. Dashes are almost never used on champions (0-8% against 16-25%) and VV's reset only
+   into the enemy third. Tried and dropped (wins v6 / v5 / CB, both sides, against the current 174 / 218 / 125):
+   following the enemy we hit in the last 3 rounds as far as we see it (8 tiles) and into the enemy third, as long
+   as the fight stays even, 174 / 208 / 125 (gem margin against v6 +44.4k -> +38.8k); more kills (v5 pools 1,450
+   -> 1,731) but more deaths to champions (v6 pools 1,553 -> 1,756). The same without entering the enemy third,
+   179 / 200 / 125. The full chase, but given up (backing off) as soon as any other enemy is within 8 tiles of us,
+   unless the chased enemy and the newcomers together have less health than we do (allies not counted): 136 / 198
+   / 121, gem margin against v6 +3.6k; kills against v6 1,518 -> 1,079, deaths to champions 1,553 -> 1,750. It
+   overrides the even-fight rule in most fights (two enemies nearly always outweigh one champion), so we turn our
+   back on 2v2s and get hit on the way out. Replays `zzchase-*`, `zzchase2-*`, `zzchase3-*`; kills and deaths from
+   `replays/analysis-tools/v7/kd.py`. Dashes are almost never used on champions (0-8% against 16-25%) and VV's reset only
    on 9% (28%). Section 9 item 7 is only partly done.
 6. **Bank before contested areas** (section 9 item 8): measured after the even-fights change and no longer a gap,
    so not built. Against v5 locally (both sides) 21-22% of v6's deaths to champions carry 15+ gems (Mite 23% in

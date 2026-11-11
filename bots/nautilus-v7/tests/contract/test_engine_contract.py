@@ -33,18 +33,18 @@ CAMBC = REPO_ROOT / ".venv" / "bin" / "cambc"
 # Measured on 00expanse (80x80) with cambc 5.0.0. Map-independent facts only.
 MEASURED: dict[str, Any] = {
     # DistanceField.compute_to / compute on an 80x80 board
-    "any_or_all_near": 2,          # destination 2 away
-    "any_or_all_far": 5,           # stops only once *all* destinations are reached
-    "vis": 121,                    # ...after finishing whole layers (11x11)
-    "unreach_dest_vis": 6391,      # an unreachable destination explores everything reachable
+    "any_or_all_near": 2,  # destination 2 away
+    "any_or_all_far": 5,  # stops only once *all* destinations are reached
+    "vis": 121,  # ...after finishing whole layers (11x11)
+    "unreach_dest_vis": 6391,  # an unreachable destination explores everything reachable
     "near_with_unreach": 2,
-    "visited_cleared": True,       # `visited` is cleared before the search
-    "dest_is_root_vis": 1,         # destination == root: only layer 0
+    "visited_cleared": True,  # `visited` is cleared before the search
+    "dest_is_root_vis": 1,  # destination == root: only layer 0
     "compute_vis": 6391,
     "compute_far": 77,
-    "compute_max3": 49,            # max_distance=3 -> 7x7
-    "compute_max3_4": 65535,       # unvisited tiles read 65535
-    "dest_in_wall_vis": 6399,      # a destination inside walls is unreachable
+    "compute_max3": 49,  # max_distance=3 -> 7x7
+    "compute_max3_4": 65535,  # unvisited tiles read 65535
+    "dest_in_wall_vis": 6399,  # a destination inside walls is unreachable
     "two_roots": 4,
     # unseen enemy champion
     "unseen_health": "raise Error",
@@ -81,8 +81,11 @@ IGNORED = {"camps_seen"}
 def load_facts():
     """Compile only the imports and ``facts()`` from the probe (its module body runs an infinite loop)."""
     tree = ast.parse(PROBE_SRC.read_text())
-    keep = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))
-            or (isinstance(n, ast.FunctionDef) and n.name == "facts")]
+    keep = [
+        n
+        for n in tree.body
+        if isinstance(n, (ast.Import, ast.ImportFrom)) or (isinstance(n, ast.FunctionDef) and n.name == "facts")
+    ]
     namespace: dict[str, Any] = {}
     exec(compile(ast.Module(body=keep, type_ignores=[]), str(PROBE_SRC), "exec"), namespace)
     return namespace["facts"]
@@ -122,15 +125,25 @@ def probe_lines(replay: Path) -> list[str]:
 def test_engine_matches_measured_facts(tmp_path: Path) -> None:
     if not CAMBC.exists():
         pytest.skip(f"cambc CLI not found at {CAMBC}")
-    cmd = [str(CAMBC), "run", "nautilus-v7/tests/contract/probe_bot", "CB", "--map", "00expanse",
-           "--rounds", "1", "-o", str(tmp_path)]
+    cmd = [
+        str(CAMBC),
+        "run",
+        "nautilus-v7/tests/contract/probe_bot",
+        "CB",
+        "--map",
+        "00expanse",
+        "--rounds",
+        "1",
+        "-o",
+        str(tmp_path),
+    ]
     proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
     assert proc.returncode == 0, f"cambc run failed:\n{proc.stdout}\n{proc.stderr}"
     replay = max(tmp_path.glob("*.repl26a"), key=lambda p: p.stat().st_mtime)
 
     text = "\n".join(probe_lines(replay))
     assert "PROBE_ERR" not in text, text
-    reports = [json.loads(line[len("PROBE "):]) for line in text.splitlines() if line.startswith("PROBE {")]
+    reports = [json.loads(line[len("PROBE ") :]) for line in text.splitlines() if line.startswith("PROBE {")]
     assert reports, f"no PROBE lines in team-a.stdout:\n{text[:2000]}"
     for facts in reports:  # one per champion
         check(facts)

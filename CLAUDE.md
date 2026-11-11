@@ -178,6 +178,9 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
     `v7-fr-v7-vs-v6` + `v7-fr-v6-vs-v7` 81 + 93 = 174/256 against v6, `v7-fr-v7-vs-v5` + `v7-fr-v5-vs-v7`
     109 + 109 = 218/256 against v5, `v7-fr-v7-vs-CB` 125/128. Each part alone: `zzfocus-*` 167 + 209 + 121,
     `zzprerec-*` 158 + 211 + 125; `zzboth2-*` (+ melee step to the focus target, dropped) 170 + 209 + 125.
+  - Chasing the enemy we hit as far as we see it (Mite's long chases), dropped: `zzchase-*` (into the enemy third
+    too) 174 + 208 + 125 (v6 / v5 / CB), `zzchase2-*` (not into the enemy third) 179 + 200 + 125, `zzchase3-*`
+    (back off when any other enemy is within 8 tiles unless the enemies' health is below ours) 136 + 198 + 121.
   - **Only the `v7-final-*`, `v7-fr-*` and `zz*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
     listed here, `platform-v5`, `platform-v6-*`, `mite-wins`, the layouts and most of `analysis-tools/farming`
     are gone until re-downloaded / re-run (see "Lost replays" in `current-similarity-to-mite.md`).

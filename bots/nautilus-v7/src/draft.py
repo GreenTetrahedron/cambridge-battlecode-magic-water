@@ -166,14 +166,26 @@ def prize_groups(zones: list[int], late: list[bool], group_kinds: list[list[Opti
     total = sum(rates)
     if total <= 0:
         return set()
-    return {i for i, rate in enumerate(rates) if zones[i] == ZONE_MIDDLE and rate >= PRIZE_SHARE * total
-            and all(kind in PRIZE_KINDS for kind in group_kinds[i])
-            and sum(CAMP_REWARDS.get(kind, (0, 0, 0))[0] for kind in group_kinds[i]) <= PRIZE_MAX_HEALTH}
+    return {
+        i
+        for i, rate in enumerate(rates)
+        if zones[i] == ZONE_MIDDLE
+        and rate >= PRIZE_SHARE * total
+        and all(kind in PRIZE_KINDS for kind in group_kinds[i])
+        and sum(CAMP_REWARDS.get(kind, (0, 0, 0))[0] for kind in group_kinds[i]) <= PRIZE_MAX_HEALTH
+    }
 
 
-def opening_slots(farmable: list[int], late: list[bool], near: list[int], rich: list[float],
-                  group_kinds: list[list[Optional[int]]], size: int, prizes: Optional[set[int]] = None,
-                  healths: Optional[list[int]] = None) -> list[int]:
+def opening_slots(
+    farmable: list[int],
+    late: list[bool],
+    near: list[int],
+    rich: list[float],
+    group_kinds: list[list[Optional[int]]],
+    size: int,
+    prizes: Optional[set[int]] = None,
+    healths: Optional[list[int]] = None,
+) -> list[int]:
     """The opening group for each pick slot (mite-attack-farming-analysis.md sections 2 and 4): of the few groups
     nearest our spawn, the richest first, a pair of slots on a group with a monster and one on clusters. Picks
     go in draft order, so Vesper Vale and Vendetta open together, then Heart of Ruin and Marcella; Cassi and

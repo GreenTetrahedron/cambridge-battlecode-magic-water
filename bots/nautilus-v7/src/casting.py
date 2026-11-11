@@ -29,11 +29,11 @@ if TYPE_CHECKING:
 # Slot kinds, read once from the engine.
 RESET, DAMAGE, AOE, CC, HEAL, DASH, SHIELD = range(7)
 
-SHIELD_RADIUS: int = 5          # awake camps or enemies this close: shield up
-TRAVEL_DASH_MIN: int = 4        # dash along a walk only when the goal is further than this
-OPENER_KEEP: int = 10           # a landing dash (Heart of Ruin) is kept for the opener when the goal is this close
-HURT_SHARE: float = 0.6         # stun the camp hitting a champion below this share of health
-HEAL_SHARE: float = 0.8         # heal an ally below this share of health...
+SHIELD_RADIUS: int = 5  # awake camps or enemies this close: shield up
+TRAVEL_DASH_MIN: int = 4  # dash along a walk only when the goal is further than this
+OPENER_KEEP: int = 10  # a landing dash (Heart of Ruin) is kept for the opener when the goal is this close
+HURT_SHARE: float = 0.6  # stun the camp hitting a champion below this share of health
+HEAL_SHARE: float = 0.8  # heal an ally below this share of health...
 HEAL_RANGE_DEFAULT: int = 4
 
 
@@ -79,9 +79,9 @@ class Caster:
     """Our champion's two ability slots and this turn's ready ones."""
 
     slots: list[Slot]
-    ready: list[Slot]          # slots we may cast this turn (empty once we cast: one cast per turn)
-    handles: tuple             # this turn's engine ability views
-    landing_dash: bool         # our dash hits what it lands next to (Heart of Ruin): keep it for fights
+    ready: list[Slot]  # slots we may cast this turn (empty once we cast: one cast per turn)
+    handles: tuple  # this turn's engine ability views
+    landing_dash: bool  # our dash hits what it lands next to (Heart of Ruin): keep it for fights
 
     def __init__(self, me: Champion) -> None:
         self.slots = []
@@ -180,8 +180,7 @@ class Caster:
             if slot.exclusive and not (ranged or close or not me.can_move()):
                 continue
             if slot.kind == AOE:
-                tile: Optional[Vec2] = best_area(position, slot, [t for _, t in targets],
-                                                 2 if damaging > 1 else 1)
+                tile: Optional[Vec2] = best_area(position, slot, [t for _, t in targets], 2 if damaging > 1 else 1)
                 if tile is not None and self.use(slot, tile):
                     return True
                 continue
@@ -250,7 +249,8 @@ class Caster:
             for tile in (landing & square(target, slot.radius)).positions():
                 counts[tile] = counts.get(tile, 0) + 1
         ranked: list[tuple[Vec2, int]] = sorted(
-            counts.items(), key=lambda pair: (-pair[1], position.chebyshev_distance(pair[0])))
+            counts.items(), key=lambda pair: (-pair[1], position.chebyshev_distance(pair[0]))
+        )
         return any(self.use(slot, tile) for tile, _ in ranked[:2])
 
     def dash_to(self, tiles: list[Vec2]) -> bool:

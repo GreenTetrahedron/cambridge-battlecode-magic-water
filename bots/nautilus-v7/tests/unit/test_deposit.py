@@ -396,8 +396,10 @@ def test_attacks_the_camp_in_the_way_when_camps_ring_the_altar() -> None:
 def test_pacing_between_two_tiles_counts_as_stuck() -> None:
     _, b = setup(NEAR_ALTAR, gems=NEAR_ALTAR_THRESHOLD)
     b.bank_trail = [(2, 2), (1, 2)]  # we stand on (1, 2)
-    with mock.patch.object(bot, "move_towards_closest", return_value=True), \
-            mock.patch.object(Bot, "break_through", return_value=False) as through:
+    with (
+        mock.patch.object(bot, "move_towards_closest", return_value=True),
+        mock.patch.object(Bot, "break_through", return_value=False) as through,
+    ):
         b.deposit()  # "moved", but onto a tile of our trail (the champion did not move)
     through.assert_called_once()
     assert b.bank_stuck == 1

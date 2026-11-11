@@ -389,8 +389,18 @@ def test_jungle_emblem_lets_a_champion_take_a_tougher_camp() -> None:
 
 
 def extras_memory(count: int, walks: list[int], kinds: list[list]) -> bytes:
-    return map_plan.encode(5, map_plan.MAP_NORMAL, None, None, [], [], [int(ChampionDraft.VESPER_VALE)],
-                           [map_plan.pack_group(ZONE_OWN, 0, False)] * count, walks, kinds)
+    return map_plan.encode(
+        5,
+        map_plan.MAP_NORMAL,
+        None,
+        None,
+        [],
+        [],
+        [int(ChampionDraft.VESPER_VALE)],
+        [map_plan.pack_group(ZONE_OWN, 0, False)] * count,
+        walks,
+        kinds,
+    )
 
 
 def spawn_farm_world() -> World:
@@ -463,12 +473,26 @@ def test_squads_fight_monsters_and_leave_clusters_solo() -> None:
 
 def test_capture_order_puts_marcella_and_vesper_vale_first_and_cassi_last() -> None:
     order = sorted(
-        [ChampionType.CASSI, ChampionType.ISSAC, ChampionType.HEART_OF_RUIN, ChampionType.VENDETTA,
-         ChampionType.VESPER_VALE, ChampionType.MARCELLA, ChampionType.TAVI],
+        [
+            ChampionType.CASSI,
+            ChampionType.ISSAC,
+            ChampionType.HEART_OF_RUIN,
+            ChampionType.VENDETTA,
+            ChampionType.VESPER_VALE,
+            ChampionType.MARCELLA,
+            ChampionType.TAVI,
+        ],
         key=lambda kind: farming.capture_key(kind, 0),
     )
-    assert order == [ChampionType.MARCELLA, ChampionType.VESPER_VALE, ChampionType.VENDETTA,
-                     ChampionType.HEART_OF_RUIN, ChampionType.TAVI, ChampionType.ISSAC, ChampionType.CASSI]
+    assert order == [
+        ChampionType.MARCELLA,
+        ChampionType.VESPER_VALE,
+        ChampionType.VENDETTA,
+        ChampionType.HEART_OF_RUIN,
+        ChampionType.TAVI,
+        ChampionType.ISSAC,
+        ChampionType.CASSI,
+    ]
 
 
 def squad_world(my_kind: ChampionType, mate_kind: ChampionType, mate_at: tuple[int, int]) -> World:
@@ -516,9 +540,22 @@ def test_an_altar_gate_is_scored_however_tough_and_late() -> None:
     """01boss-battle: a monolith stands on the only tile next to our altar. It is scored with a full squad, from any
     zone, before the monolith round, even though no party could clear it within MAX_TRIPS."""
     rewards = [(20000, 200 + 300 / farming.GOLD_PER_GEM)]
-    args = dict(rewards=rewards, walks=[10], zones=[map_plan.ZONE_ENEMY], late_only=[True], respawn_at={},
-                excluded=set(), now=300, damage=100.0, ahead=False, dangers=[1e9], health_left=1000.0,
-                max_health=1000.0, claimed={}, parties=[None])
+    args = dict(
+        rewards=rewards,
+        walks=[10],
+        zones=[map_plan.ZONE_ENEMY],
+        late_only=[True],
+        respawn_at={},
+        excluded=set(),
+        now=300,
+        damage=100.0,
+        ahead=False,
+        dangers=[1e9],
+        health_left=1000.0,
+        max_health=1000.0,
+        claimed={},
+        parties=[None],
+    )
     assert farming.score_groups(**args) == {}
     assert set(farming.score_groups(**args, gates={0})) == {0}
 
@@ -541,9 +578,22 @@ def test_prize_party_clears_a_big_prize_fast_but_leaves_one_champion_free() -> N
 def test_a_gate_no_party_can_clear_takes_the_whole_team() -> None:
     """01boss-battle: Mite goes at the monoliths by its altar with its whole team at once."""
     rewards = [(20000, 200 + 300 / farming.GOLD_PER_GEM)]
-    args = dict(rewards=rewards, walks=[10], zones=[map_plan.ZONE_MIDDLE], late_only=[True], respawn_at={},
-                excluded=set(), now=300, damage=100.0, ahead=False, dangers=[1e9], health_left=1000.0,
-                max_health=1000.0, parties=[None], gates={0})
+    args = dict(
+        rewards=rewards,
+        walks=[10],
+        zones=[map_plan.ZONE_MIDDLE],
+        late_only=[True],
+        respawn_at={},
+        excluded=set(),
+        now=300,
+        damage=100.0,
+        ahead=False,
+        dangers=[1e9],
+        health_left=1000.0,
+        max_health=1000.0,
+        parties=[None],
+        gates={0},
+    )
     full = {0: farming.MAX_PARTY}
     assert farming.score_groups(**args, claimed=full) == {}
     assert set(farming.score_groups(**args, claimed=full, gate_party=6)) == {0}
