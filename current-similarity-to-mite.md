@@ -7,17 +7,17 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 
 | | |
 |---|---|
-| Bot | **nautilus-v8** (`bots/nautilus-v8`): nautilus-v7 (shipped as submission v7) plus monolith herds (see "v8: v7's zero-gem platform losses") |
-| Code state | v7 is commit `4e81df6` (`bots/nautilus-v7`); v8 is in the working tree, not committed |
+| Bot | **nautilus-v8** (`bots/nautilus-v8`): nautilus-v7 (shipped as submission v7) plus monolith herds and the escort of a monolith's bag (see "v8: v7's zero-gem platform losses") |
+| Code state | v7 is commit `4e81df6` (`bots/nautilus-v7`); v8 with monolith herds is commit `a4ea632`; the escort is in the working tree, not committed |
 | Last updated | 2026-11-13 |
-| vs nautilus-v7 | **65/128 as team A, 61/128 as team B** (126/256, gem margin -1.3k: even; the difference is on the monolith-only maps) |
-| vs nautilus-v6 | **83/128 as team A, 91/128 as team B** (174/256, gem margin +45.0k; v7 re-run the same day 80 + 92 = 172, +44.0k). v7 before focus fire and the pre-started recall 162/256; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
+| vs nautilus-v7 | **69/128 as team A, 61/128 as team B** (130/256, gem margin +1.5k; before the escort 126, -1.3k). Off the monolith-only maps the logic is v7's: the other differences are noise |
+| vs nautilus-v6 | **83/128 as team A, 93/128 as team B** (176/256, gem margin +48.7k; before the escort 174, +45.0k; v7 re-run the same day 80 + 92 = 172, +44.0k). v7 before focus fire and the pre-started recall 162/256; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
 | vs nautilus-v5 | not run for v8. v7: **109/128 as team A, 109/128 as team B** (218/256, gem margin +80.4k; v6: 191/256) |
-| vs CB | 125/128 as team A (v7 125; v6 124) |
+| vs CB | 126/128 as team A (before the escort 125; v7 125; v6 124) |
 | Out-of-fuel turns | 7.1-7.6 a game over both teams' pools against v6 / v5 (v7 before: 6.7-6.8), 6.7 against CB (6.8) |
 | Platform (v7, 2026-11-11/13) | 27 losses with 0 gems scored (`replays/platform-v7-loss-gems-0`): see "v8: v7's zero-gem platform losses" |
 | Platform (v6, 491 games, 2026-11-10/11) | ranked 236 wins, 141 losses; unranked 46 wins, 68 losses (several far stronger teams) |
-| Replays | current code: `replays/v8-final-v8-vs-v7`, `v8-final-v7-vs-v8`, `v8-final-v8-vs-v6`, `v8-final-v6-vs-v8`, `v8-final-v8-vs-CB`; v7: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
+| Replays | current code: `replays/v8e-v8-vs-v7`, `v8e-v7-vs-v8`, `v8e-v8-vs-v6`, `v8e-v6-vs-v8`, `v8e-v8-vs-CB`; v8 before the escort: `v8-final-*`; v7: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
 
 ## Scorecard
 
@@ -258,10 +258,17 @@ clusters; opponents commit their whole team to those groups, we farmed the gold.
   We cleared 84-239 gold groups a game; 03homonoliths' own three monoliths (600 gems) stand 1 step from our spawn.
   Opponents took them with the whole team from round 720-870. v8: `farming.monolith_jackpots` (monoliths, when
   no other group in our own or the middle third gives gems) are added to the herds from MONOLITH_ROUND
-  (`Bot.score_groups`, `Bot.party_for`). Still open on 00contest: our first monolith comes late (rounds
-  1,491-1,820 against v6 / v7) and the capturer is killed walking home with the 200 gems; v6 and v7 then lead and
-  take the monoliths themselves (v8 lost 00contest in all four mirror games, v7 split them 0-0 on gold; v8 beats
-  CB there 1000-0).
+  (`Bot.score_groups`, `Bot.party_for`). On 00contest that alone lost all four mirror games: the team left the
+  capturer alone with 200 gems at the shared centre altar, where its 20-turn tribute was cancelled by stuns and it
+  was killed (v6 and v7 then led and took the monoliths themselves).
+- **Escort of a monolith's bag (v8, "protect the president")**: on those maps a champion carrying 100+ gems marks
+  itself in shared memory (byte 6 bits 1-7: claim rank and round; bit 0 stays the hop flag) every turn, channels
+  included (`Bot.mark_carrier`). Every other champion above FIGHT_HEALTH drops its target, keeps within 2 tiles of
+  it (or heads for our altar when it is out of sight) and hits the enemies nearest to it first (`Bot.escort`). With
+  enemies within 8 tiles of it or the altar and fewer than two escorts within 3, the carrier holds back for up to
+  15 turns (`Bot.await_escort`). 00contest: 3 of 4 mirror games won (before 0 of 4); in a logged game against v6,
+  4 of our 5 monolith bags were banked. Still open: our first monolith there comes around round 1,000-1,500,
+  opponents' on the platform from round 747-871.
 - **00stampede herd (9 games), open.** Opponents hold the herd from round ~700-900 and take it 3-8 times a game; we
   took it once in 2 games and lost both bags on the way home (177 gems each), and had well under one champion on
   it on average. Tried and dropped: keeping the herd a whole-team target after `lone_risk` clears (party = the

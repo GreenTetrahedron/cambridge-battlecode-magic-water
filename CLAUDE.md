@@ -183,7 +183,11 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - Chasing the enemy we hit as far as we see it (Mite's long chases), dropped: `zzchase-*` (into the enemy third
     too) 174 + 208 + 125 (v6 / v5 / CB), `zzchase2-*` (not into the enemy third) 179 + 200 + 125, `zzchase3-*`
     (back off when any other enemy is within 8 tiles unless the enemies' health is below ours) 136 + 198 + 121.
-  - v8 (monoliths holding every gem in reach are whole-team herds from round 800, ahead or not; the current code):
+  - v8 + escort (on those maps the champion carrying a monolith's bag marks itself in shared-memory byte 6 bits
+    1-7 and the others guard it; the current code): `v8e-v8-vs-v7` + `v8e-v7-vs-v8` 69 + 61 = 130/256 against v7
+    (gem margin +1.5k), `v8e-v8-vs-v6` + `v8e-v6-vs-v8` 83 + 93 = 176/256 (+48.7k), `v8e-v8-vs-CB` 126/128.
+    00contest: 3 of 4 mirror games won (before the escort 0 of 4).
+  - v8 before the escort (monoliths holding every gem in reach are whole-team herds from round 800, ahead or not):
     `v8-final-v8-vs-v7` + `v8-final-v7-vs-v8` 65 + 61 = 126/256 against v7 (gem margin -1.3k: even),
     `v8-final-v8-vs-v6` + `v8-final-v6-vs-v8` 83 + 91 = 174/256 against v6 (v7 re-run the same day: `v8base-*` 80 +
     92 = 172), `v8-final-v8-vs-CB` 125/128. 03homonoliths 1200-0 in all four mirror games (v7: 0-0). Dropped:

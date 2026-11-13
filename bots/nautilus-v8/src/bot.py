@@ -81,8 +81,25 @@ CHASE_SHARE: float = 2 / 3  # never chase onto tiles in the enemy third
 # Focus fire (mite-attack-farming-analysis.md section 10: in rounds where two or more Mite champions hit
 # champions, 77% have them all on one target). The champion that hits an enemy marks it in shared memory and the
 # others hit it too when it is in their range. One byte: enemy id + 1 (low 4 bits) and the round (high 4 bits).
-FOCUS_BYTE: int = 7  # shared memory (bytes 0-5 are farming claims, 6 the hop flag)
+FOCUS_BYTE: int = 7  # shared memory (bytes 0-5 are farming claims, 6 the hop flag and the escort)
 FOCUS_FRESH: int = 1  # a mark this many rounds old still counts (our turns alternate with theirs)
+
+# Escort ("protect the president", v8). Only on maps where monoliths hold every gem we can reach (Bot.monolith_herds),
+# and only once one of us carries a monolith's bag. [v8 on 00contest: the team cleared a monolith, then left the
+# capturer alone with 200 gems; it started the 20-turn tribute at the shared centre altar with two or three enemies
+# around, was stunned twice (a stun cancels the tribute) and was killed, giving the enemy the 200 gems and the lead.]
+# The carrier marks itself every turn; every other healthy champion drops its target, keeps within ESCORT_RANGE of
+# it and hits the enemies nearest to it first. With enemies by it or by the altar, the carrier waits (backing off
+# from close ones) until ESCORT_WANT escorts are within ESCORT_NEAR, for at most ESCORT_WAIT turns.
+ESCORT_BYTE: int = 6  # shared memory bits 1-3: the carrier's claim rank + 1, bits 4-7: the round (bit 0: hops)
+ESCORT_MIN_GEMS: int = 100  # a bag this big on such a map is a monolith's (or one taken from an enemy carrying one)
+ESCORT_FRESH: int = 2  # a mark this many rounds old still counts (the carrier marks every turn, even channelling)
+ESCORT_RANGE: int = 2  # escorts keep this close to the carrier
+ESCORT_GUARD: int = 5  # enemies this close to the carrier are the escorts' targets
+ESCORT_NEAR: int = 3  # allies this close to the carrier count as its escort
+ESCORT_WANT: int = 2  # escorts the carrier waits for before going to an altar with enemies near
+ESCORT_THREAT: int = 8  # enemies this close to the carrier or its altar: wait for the escort
+ESCORT_WAIT: int = 15  # never wait longer than this many turns in a row (then bank anyway)
 
 # Pre-started recall (section 10: every Mite turn ends with a recall and starts by cancelling it). A recall
 # started after our moves and hits ticks at that turn's end; next turn, if we want to go home, we keep it and land
@@ -477,6 +494,32 @@ def mark_focus(target: int) -> None:
         cambc.shared_memory[FOCUS_BYTE] = value
 
 
+def escorted_rank() -> Optional[int]:
+    """Claim rank of the ally carrying a monolith's bag (marked this round or up to ESCORT_FRESH ago), or None."""
+    value: int = cambc.shared_memory[ESCORT_BYTE] >> 1
+    rank: int = value & 0x7
+    if rank == 0 or (cambc.round_number() - (value >> 3)) & 0xF > ESCORT_FRESH:
+        return None
+    return rank - 1
+
+
+def mark_escort(rank: int) -> None:
+    """Tell the team we (claim rank ``rank``) carry a monolith's bag this round (see ESCORT_BYTE)."""
+    if not 0 <= rank < 7:
+        return
+    old: int = cambc.shared_memory[ESCORT_BYTE]
+    value: int = (old & 1) | (rank + 1) << 1 | (cambc.round_number() & 0xF) << 4
+    if old != value:
+        cambc.shared_memory[ESCORT_BYTE] = value
+
+
+def clear_escort(rank: int) -> None:
+    """Drop our escort mark (bag banked or lost), leaving another carrier's mark and the hop bit alone."""
+    old: int = cambc.shared_memory[ESCORT_BYTE]
+    if (old >> 1) & 0x7 == rank + 1:
+        cambc.shared_memory[ESCORT_BYTE] = old & 1
+
+
 def focus_order(targets: list[Champion], strength: float = 0.0) -> None:
     """Sort enemy champions best target first, in place: one our hit kills (``strength``), then the team's focus
     target, then the weakest."""
@@ -632,6 +675,7 @@ class Bot:
     tile_fights: dict[int, bool]  # row-major index of a camp tile -> its camp hits back (see fighters)
     herd_groups: Optional[set[int]]  # groups that may be herds (farming.jackpots, by share and strength), read once
     monolith_herds: Optional[set[int]]  # monoliths holding every gem in reach (farming.monolith_jackpots), read once
+    escort_wait: int  # turns in a row we, carrying a monolith's bag, waited for our escort (see await_escort)
 
     def __init__(self) -> None:
         self.shop_order = None
@@ -692,6 +736,7 @@ class Bot:
         self.tile_fights = {}
         self.herd_groups = None
         self.monolith_herds = None
+        self.escort_wait = 0
 
     def roster(self) -> list[Champion]:
         """Allied champions sorted by id, read once; also sets ``self.rank``."""
@@ -726,9 +771,107 @@ class Bot:
             return
         if game_map.spawn_region(Team.ALLY).is_set(me.position()):
             self.buy_items()  # every spawn visit: spend everything (section 5)
+        if self.monolith_herds:
+            self.mark_carrier(me)
         self.take_turn()
         self.place_ward()
         self.start_pre_recall(me)
+
+    def mark_carrier(self, me: Champion) -> None:
+        """On a monolith-only map: mark ourselves for the escort while we carry a monolith's bag (every turn, before
+        a channel can end the turn early), clear the mark once it is banked."""
+        self.roster()
+        if self.rank is None:
+            return
+        if me.gem_count() >= ESCORT_MIN_GEMS:
+            mark_escort(self.rank)
+        else:
+            self.escort_wait = 0
+            clear_escort(self.rank)
+
+    def escort(self, me: Champion, enemies: list[Champion]) -> bool:
+        """Guard the ally carrying a monolith's bag (see ESCORT_BYTE). Returns True if that used our turn.
+
+        Hit the enemies nearest to it first, closing in on those within ESCORT_GUARD of it; otherwise keep within
+        ESCORT_RANGE of it, or head for our altar when it is out of our sight (that is where it goes). Not while
+        we are hurt (retreat and fight decide then) or carry a big bag ourselves."""
+        rank: Optional[int] = escorted_rank()
+        allies: list[Champion] = self.roster()
+        if rank is None or rank == self.rank or rank >= len(allies):
+            return False
+        if me.gem_count() >= ESCORT_MIN_GEMS or me.health() < FIGHT_HEALTH * me.max_health():
+            return False
+        spot: Optional[Vec2] = None
+        with contextlib.suppress(cambc.Error):
+            spot = allies[rank].position()  # out of our sight: raises
+        if spot is not None and spot.x < 0:
+            return False  # killed this round
+        if self.target is not None:
+            self.drop_target()
+        caster: casting.Caster = self.kit()
+        if spot is None:
+            altar: Optional[Vec2] = nearest_altar(self.bank_altars())
+            if altar is None:
+                return False
+            self.hit(enemies)
+            move_towards_closest(tiles_around(altar, ESCORT_RANGE) & ~static_blocked_tiles(), caster=caster)
+            return True
+        theirs: Bitboard = game_map.spawn_region(Team.ENEMY)
+        guard: Vec2 = spot
+        threats: list[tuple[Champion, Vec2]] = sorted(
+            (
+                (enemy, tile)
+                for enemy, tile in located(enemies)
+                if distance(tile, guard) <= ESCORT_GUARD and not theirs.is_set(tile)
+            ),
+            key=lambda pair: distance(pair[1], guard),
+        )
+        if threats:
+            targets: list[Champion] = [enemy for enemy, _ in threats]
+            self.fight_casts(me, targets, threats)
+            if self.hit(targets, ordered=True):
+                return True
+            tiles: list[Vec2] = [tile for _, tile in threats]
+            if self.close_in(me, tiles):
+                attack_first_in_range(targets, ordered=True)
+                return True
+            if me.can_move() and move_towards_closest(tiles_around(tiles[0], 1), caster=caster):
+                self.hit(targets, ordered=True)
+            return True
+        if distance(me.position(), spot) > ESCORT_RANGE:
+            move_towards_closest(tiles_around(spot, ESCORT_RANGE) & ~static_blocked_tiles(), caster=caster)
+        self.hit(enemies)
+        return True
+
+    def await_escort(self, me: Champion, altar: Vec2) -> bool:
+        """We carry a monolith's bag (see ESCORT_BYTE): with enemies near us or the altar and fewer than ESCORT_WANT
+        allies by us, hold back (stepping away from enemies within DANGER_RADIUS) until they come, for at most
+        ESCORT_WAIT turns in a row. Returns True if we waited this turn."""
+        if self.escort_wait >= ESCORT_WAIT:
+            return False
+        position: Vec2 = me.position()
+        theirs: Bitboard = game_map.spawn_region(Team.ENEMY)
+        seen: list[tuple[Champion, Vec2]] = [
+            (enemy, tile)
+            for enemy, tile in located(get_visible_enemies())
+            if (distance(tile, position) <= ESCORT_THREAT or distance(tile, altar) <= ESCORT_THREAT)
+            and not theirs.is_set(tile)
+        ]
+        if not seen:
+            return False
+        alive: int = 0
+        for ally in self.roster():
+            with contextlib.suppress(cambc.Error):
+                alive += int(ally) != int(me) and ally.is_alive()
+        if ready_allies(me, ESCORT_NEAR, FIGHT_HEALTH) >= min(ESCORT_WANT, alive):
+            return False
+        self.escort_wait += 1
+        close: list[tuple[Champion, Vec2]] = [pair for pair in seen if distance(pair[1], position) <= DANGER_RADIUS]
+        if close:
+            self.back_off(me, close)
+        else:
+            attack_first_in_range([enemy for enemy, _ in seen])
+        return True
 
     def start_pre_recall(self, me: Champion) -> None:
         """End the turn with a recall when nothing can cancel it (see PRE_RECALL_FUEL): next turn we either keep it
@@ -833,6 +976,10 @@ class Bot:
         # (damage doesn't stop a tribute), otherwise an enemy camping the altar keeps us from banking.
         self.choose_altar()
         banking: bool = self.focused_altar is not None and me.health() >= BANK_UNDER_FIRE_HEALTH * me.max_health()
+
+        # A teammate carries a monolith's bag: guard it (see ESCORT_BYTE). Only on monolith-only maps.
+        if self.monolith_herds and self.escort(me, enemies):
+            return
 
         # Priority 1: fight with numbers, or back off when outnumbered
         if enemies and not banking and self.fight(enemies):
@@ -2236,6 +2383,9 @@ class Bot:
         if self.focused_altar is None:
             return False  # nothing to bank yet: farm
         altar: Vec2 = self.focused_altar
+        # A monolith's bag waits for its escort before walking into enemies (see ESCORT_BYTE).
+        if self.monolith_herds and me.gem_count() >= ESCORT_MIN_GEMS and self.await_escort(me, altar):
+            return True
 
         # Where to stand: a tile next to the altar with no camp on it. A live camp's tile counts as a walk goal
         # (farming stops next to camps), so with camps by the altar we used to stop next to one for good

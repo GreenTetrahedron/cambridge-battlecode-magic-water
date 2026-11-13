@@ -37,7 +37,7 @@ CRYSTAL = cambc.ConsumableType.TP_CRYSTAL
 HOPS_ENABLED: bool = False  # see above: measured, no gain yet
 HOP_RANGE: int = 3  # a crystal reaches three tiles (Chebyshev), ignoring terrain
 HOP_MIN_WALK: int = 9  # only hop to a tile this many steps closer to the goal (the channel alone costs three)
-HOPS_BYTE: int = 6  # shared memory: 1 once a hop like that was seen on this map (bytes 0-5 are claims)
+HOPS_BYTE: int = 6  # shared memory: bit 0 set once a hop like that was seen on this map (bits 1-7: bot.ESCORT_BYTE)
 
 WIN_SCORE: int = 1000  # gems that win the game
 LOCK_BUY_SCORE: int = 300  # opponent's banked gems from which we carry a lock
@@ -57,13 +57,14 @@ def carried(me: Champion, kind: cambc.ConsumableType) -> int:
 
 def hops_pay() -> bool:
     """A champion has seen a hop worth a crystal on this map."""
-    return cambc.shared_memory[HOPS_BYTE] != 0
+    return cambc.shared_memory[HOPS_BYTE] & 1 != 0
 
 
 def note_hop() -> None:
     """Tell the team crystals pay off here."""
-    if cambc.shared_memory[HOPS_BYTE] != 1:
-        cambc.shared_memory[HOPS_BYTE] = 1
+    value: int = cambc.shared_memory[HOPS_BYTE]
+    if not value & 1:
+        cambc.shared_memory[HOPS_BYTE] = value | 1
 
 
 def wants_lock(gold: int, enemy_score: int, cost: int) -> bool:
