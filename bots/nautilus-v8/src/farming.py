@@ -78,7 +78,11 @@ HERD_MAX_STRENGTH = 360
 # everything else is gold clusters), "monoliths only when ahead" can never come true: we can't get ahead without
 # them. v7 scored 0 in all eight such platform games (twice 0-0, lost on gold) while opponents took the monoliths
 # with their whole team from round 720-870. Those monoliths are herds (Bot.herds: the whole team, rallying out of
-# reach first) from MONOLITH_ROUND, ahead or not.
+# reach first) from MONOLITH_ROUND, ahead or not. Tried and dropped: starting them earlier, like the platform
+# opponents (captures from round 720-870). On 00contest and 03homonoliths against v7, v6, v5 and CB (16 games
+# each) the start rounds 400 / 500 / 600 / 700 / 800 / 900 won 9 / 11 / 10 / 11 / 13 / 13 (gem margin +6.9k /
+# +7.8k / +7.6k / +7.2k / +10.0k / +10.6k): going in before the team has its items doesn't bring the first
+# 00contest monolith any sooner (rounds 1,358-1,868 or never from round 400, 994-1,682 from 800).
 RESPAWN_ROUNDS = {C.WOLF: 40, C.ELK: 60, C.GOLEM: 80, C.GEM_CLUSTER: 50, C.GOLD_CLUSTER: 50, C.MONOLITH: 150}
 
 CLAIM_BYTES = 6  # shared-memory bytes 0-5: one claim per champion body (Cassi and Issac are two)

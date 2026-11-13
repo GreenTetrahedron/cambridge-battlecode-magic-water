@@ -183,10 +183,17 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - Chasing the enemy we hit as far as we see it (Mite's long chases), dropped: `zzchase-*` (into the enemy third
     too) 174 + 208 + 125 (v6 / v5 / CB), `zzchase2-*` (not into the enemy third) 179 + 200 + 125, `zzchase3-*`
     (back off when any other enemy is within 8 tiles unless the enemies' health is below ours) 136 + 198 + 121.
+  - v8 + hidden-camp awareness (a hit nothing in sight explains blocks recalls for 3 rounds and steps out of the
+    unseen camp tiles' reach; retreats and back-offs go around awake camps' reach; the current code):
+    `v8g-v8-vs-v7` + `v8g-v7-vs-v8` 64 + 74 = 138/256 against v7, `v8g-v8-vs-v6` + `v8g-v6-vs-v8` 86 + 84 =
+    170/256, `v8g-v8-vs-CB` 125/128; deaths to camps 959 -> 610 over the five pools. Dropped: hurt champions
+    walking around other groups' reach (`v8s3-*`, 141 / 170 / 124, camp deaths 615).
   - v8 + escort (on those maps the champion carrying a monolith's bag marks itself in shared-memory byte 6 bits
-    1-7 and the others guard it; the current code): `v8e-v8-vs-v7` + `v8e-v7-vs-v8` 69 + 61 = 130/256 against v7
+    1-7 and the others guard it): `v8e-v8-vs-v7` + `v8e-v7-vs-v8` 69 + 61 = 130/256 against v7
     (gem margin +1.5k), `v8e-v8-vs-v6` + `v8e-v6-vs-v8` 83 + 93 = 176/256 (+48.7k), `v8e-v8-vs-CB` 126/128.
-    00contest: 3 of 4 mirror games won (before the escort 0 of 4).
+    00contest: 3 of 4 mirror games won (before the escort 0 of 4). Monolith herds from an earlier round, dropped
+    (`zzmh-*`, the two monolith-only maps against v7 / v6 / v5 / CB, both sides): from round 400 / 500 / 600 / 700
+    / 800 / 900 won 9 / 11 / 10 / 11 / 13 / 13 of 16.
   - v8 before the escort (monoliths holding every gem in reach are whole-team herds from round 800, ahead or not):
     `v8-final-v8-vs-v7` + `v8-final-v7-vs-v8` 65 + 61 = 126/256 against v7 (gem margin -1.3k: even),
     `v8-final-v8-vs-v6` + `v8-final-v6-vs-v8` 83 + 91 = 174/256 against v6 (v7 re-run the same day: `v8base-*` 80 +
@@ -268,6 +275,9 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   both spawns, rewards) so unseen maps get the same behaviour. Map names in comments are evidence only.
 - `vision.champions(team)` can raise "No visible entity of this kind occupies the tile" when a champion on a
   visible tile died this turn; a champion killed earlier in its own turn reads position (-1, -1).
+- Camps see through bushes, we don't: a camp in a bush hits us while `vision.awake_camp_tiles()` shows nothing
+  (02fields). A hit nothing in sight explains is a hidden camp (`Bot.note_hit`); the static camp tiles
+  (`camp_layout[0]`) tell where it can be.
 - Walks only see camps in sight: a ring of camps looks open where we can't see it (02the-pack), and a champion
   walking there paces between two tiles for ever. A live camp's tile seeds a walk field, so a walk "to the altar"
   stops next to a camp on the altar's ring (01shortcut). A champion can be boxed in by the tiles of the group it

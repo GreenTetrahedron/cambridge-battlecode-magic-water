@@ -68,6 +68,16 @@ GOLD_TRIP: int = 90  # this much gold and below GOLD_TRIP_HEALTH: go home to hea
 GOLD_TRIP_HEALTH: float = 0.75
 IDLE_TURNS: int = 3  # this many turns in a row with nothing to farm: bank the bag, shop for a shard
 THREAT_RADIUS: int = 5  # awake camps this close can hit us (Monolith range is 5)
+# Hidden camps (v8). Camps see through bushes and we don't: a camp in a bush hits us while vision shows nothing, so
+# is_safe_to_recall() says "safe", the recall starts, the camp's next hit cancels it, and we start it again until we
+# die standing still [02fields: Vendetta recalled 7 turns in a row under an elk's hits; 470 such turns and 33 of 192
+# deaths to camps in 128 games against v6]. A hit nothing in sight explains marks the camp tiles we can't see
+# around us as a threat for UNSEEN_HIT_ROUNDS: no recall, step out of their reach (each group's longest range).
+UNSEEN_HIT_ROUNDS: int = 3
+CAMP_REACH: dict[int, int] = {
+    int(cambc.CampType.WOLF): 3, int(cambc.CampType.ELK): 4, int(cambc.CampType.GOLEM): 4,
+    int(cambc.CampType.MONOLITH): 5,
+}  # fmt: skip
 SHOP_MIN_GOLD: int = 30  # a shard costs 30: don't look at the shop with less
 
 # Fighting (section 7): fight with numbers, near home; otherwise farm, and back off when outnumbered.
@@ -645,6 +655,8 @@ class Bot:
     walk_cost: int  # fuel our last measure_walks took (0: not measured yet)
     spawn_health: Optional[float]  # our health last turn if we were on our spawn then (see retreat)
     pre_recall: bool  # the recall we are channelling was started at the end of last turn
+    end_health: Optional[float]  # our health at the end of our last turn (None: dead or unknown)
+    unseen_until: int  # until this round a hit we could not explain marks hidden camps as a threat (see note_hit)
     score_cost: int  # fuel our last score_groups took (0: not measured yet)
     # Fuel: a list lookup costs ~1k fuel here and an engine call several k, so what never changes is kept.
     allies: Optional[list[Champion]]  # allied champions sorted by id (the roster never changes)
@@ -706,6 +718,8 @@ class Bot:
         self.walk_cost = 0
         self.spawn_health = None
         self.pre_recall = False
+        self.end_health = None
+        self.unseen_until = -1
         self.score_cost = 0
         self.allies = None
         self.rank = None
@@ -766,9 +780,11 @@ class Bot:
     def play_turn(self) -> None:
         me: Champion = cambc.me()
         if not me.is_alive():
+            self.end_health = None
             self.drop_target()  # dead: free our camp for the others
             self.buy_items()  # the dead can still shop
             return
+        self.note_hit(me)
         if game_map.spawn_region(Team.ALLY).is_set(me.position()):
             self.buy_items()  # every spawn visit: spend everything (section 5)
         if self.monolith_herds:
@@ -776,6 +792,79 @@ class Bot:
         self.take_turn()
         self.place_ward()
         self.start_pre_recall(me)
+        self.end_health = None
+        with contextlib.suppress(cambc.Error):
+            if me.position().x >= 0:
+                self.end_health = me.health()
+
+    def note_hit(self, me: Champion) -> None:
+        """We lost health since our last turn and nothing in sight explains it (no enemy champion within
+        REACH_RADIUS, no awake camp we see reaching us): something we can't see hits us (see UNSEEN_HIT_ROUNDS)."""
+        last: Optional[float] = self.end_health
+        if last is None or me.health() >= last:
+            return
+        position: Vec2 = me.position()
+        if self.enemy_near(me):
+            return
+        awake: Bitboard = cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)
+        if not awake.is_empty() and any(reach.is_set(position) for reach, _ in Bot.camp_threats(awake)):
+            return
+        self.unseen_until = cambc.round_number() + UNSEEN_HIT_ROUNDS
+
+    def hidden_reach(self, position: Vec2) -> Bitboard:
+        """While a hit we couldn't explain is fresh (note_hit): every tile the live camps on tiles we can't see
+        around us could reach, by each group's longest range. Empty otherwise."""
+        reach: Bitboard = cambc.Bitboard()
+        if cambc.round_number() > self.unseen_until or self.camp_layout is None or position.x < 0:
+            return reach  # position (-1, -1): killed earlier this turn
+        hidden: Bitboard = self.camp_layout[0] & tiles_around(position, UNKNOWN_CAMP_RANGE)
+        hidden &= ~cambc.vision.visible_tiles()
+        if hidden.is_empty():
+            return reach
+        now: int = cambc.round_number()
+        width: int = self.map_width
+        for tile in hidden.positions():
+            group: Optional[int] = self.cell_group.get(tile.y * width + tile.x)
+            if group is None:
+                radius: int = UNKNOWN_CAMP_RANGE
+            else:
+                if self.respawn_at.get(group, 0) > now:
+                    continue  # dead and not back yet
+                kinds = self.group_mix[group] if group < len(self.group_mix) else ()
+                radius = max(
+                    (CAMP_REACH.get(kind, UNKNOWN_CAMP_RANGE if kind < 0 else 0) for kind in kinds),
+                    default=UNKNOWN_CAMP_RANGE,
+                )
+            if radius > 0:
+                reach |= tiles_around(tile, radius)
+        return reach
+
+    def camp_reach(self, position: Vec2) -> Bitboard:
+        """Tiles the awake camps we see near ``position`` reach, plus the hidden ones' (hidden_reach)."""
+        reach: Bitboard = self.hidden_reach(position)
+        if position.x < 0:
+            return reach  # killed earlier this turn: a dead champion is at (-1, -1)
+        awake: Bitboard = cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS + 2)
+        if not awake.is_empty():
+            for tiles, _ in Bot.camp_threats(awake):
+                reach |= tiles
+        return reach
+
+    def recall_safe(self) -> bool:
+        """is_safe_to_recall(), and no hit we couldn't explain lately (a hidden camp would cancel it)."""
+        return cambc.round_number() > self.unseen_until and is_safe_to_recall()
+
+    def step_out_of_hidden_reach(self, me: Champion) -> bool:
+        """Step (or dash) towards the nearest tile out of the hidden camps' reach (hidden_reach), if we are in it.
+        Returns True if we moved."""
+        position: Vec2 = me.position()
+        if position.x < 0:
+            return False  # killed earlier this turn
+        reach: Bitboard = self.hidden_reach(position)
+        if not reach.is_set(position):
+            return False
+        goals: Bitboard = tiles_around(position, UNKNOWN_CAMP_RANGE + 1) & ~reach & ~static_blocked_tiles()
+        return not goals.is_empty() and move_towards_closest(goals, caster=self.kit())
 
     def mark_carrier(self, me: Champion) -> None:
         """On a monolith-only map: mark ourselves for the escort while we carry a monolith's bag (every turn, before
@@ -890,7 +979,7 @@ class Bot:
                 or me.buffs().has_stun()
             ):
                 return
-            if not is_safe_to_recall():
+            if not self.recall_safe():
                 return
             me.recall()
         except cambc.Error:
@@ -914,7 +1003,7 @@ class Bot:
             )
         if not home and self.no_target_turns >= IDLE_TURNS and me.gem_count() == 0:
             home = gold >= SHOP_MIN_GOLD
-        return home and not self.short_walk_home(me, sooner=1) and is_safe_to_recall()
+        return home and not self.short_walk_home(me, sooner=1) and self.recall_safe()
 
     def take_turn(self) -> None:
         """One turn of decisions."""
@@ -1019,7 +1108,7 @@ class Bot:
         ):
             if self.short_walk_home(me):
                 self.retreating = move_towards_closest(game_map.spawn_region(Team.ALLY).copy(), caster=self.kit())
-            elif is_safe_to_recall():
+            elif self.recall_safe():
                 me.recall()
                 self.retreating = True
 
@@ -1186,7 +1275,7 @@ class Bot:
             return False
 
         walk_home: bool = self.short_walk_home(me)
-        if not walk_home and is_safe_to_recall():
+        if not walk_home and self.recall_safe():
             me.recall()
             return True
 
@@ -1195,7 +1284,11 @@ class Bot:
         # camps, mostly hit every turn on her way out; Mite's pair dies to camps 0.15 times a game, ours 0.7.
         # With an enemy near we walk home instead: the nearest tile out of reach may be towards it, and it would
         # cancel the recall anyway.
-        if not walk_home and not self.enemy_near(me) and self.step_out_of_camp_reach(me):
+        if (
+            not walk_home
+            and not self.enemy_near(me)
+            and (self.step_out_of_camp_reach(me) or self.step_out_of_hidden_reach(me))
+        ):
             attack_first_in_range(get_visible_enemies())
             return True
 
@@ -1205,8 +1298,11 @@ class Bot:
             self.back_off(me, seen)
             return True
 
-        # Home is as close on foot, or a camp's reach we couldn't step out of: walk (dash first if we can).
-        move_towards_closest(spawn.copy(), caster=self.kit())
+        # Home is as close on foot, or a camp's reach we couldn't step out of: walk (dash first if we can), around
+        # the awake camps' reach when a way exists [02fields: Vendetta walked home along a golem's reach and died].
+        reach: Bitboard = self.camp_reach(me.position())
+        if reach.is_empty() or not move_towards_closest(spawn.copy(), avoid=reach, caster=self.kit()):
+            move_towards_closest(spawn.copy(), caster=self.kit())
         attack_first_in_range(get_visible_enemies())
         return True
 
@@ -1241,8 +1337,15 @@ class Bot:
         for _, tile in seen:
             danger |= tiles_around(tile, 1)
         spawn: Bitboard = game_map.spawn_region(Team.ALLY)
+        # Not through awake camps' reach either, when a way around exists [02fields: Cassi backed off from an enemy
+        # through a golem's reach and died with Issac].
+        reach: Bitboard = self.camp_reach(me.position())
         # Kite: a dash puts two free tiles between us.
-        if not (move_towards_closest(spawn.copy(), avoid=danger, caster=self.kit()) or self.step_away(me, seen)):
+        if not (
+            (not reach.is_empty() and move_towards_closest(spawn.copy(), avoid=danger | reach, caster=self.kit()))
+            or move_towards_closest(spawn.copy(), avoid=danger, caster=self.kit())
+            or self.step_away(me, seen)
+        ):
             move_towards_closest(spawn.copy(), caster=self.kit())
         attack_first_in_range(enemies)  # a ranged champion that could not step; a melee one after a dash
 

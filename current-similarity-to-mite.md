@@ -7,17 +7,17 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 
 | | |
 |---|---|
-| Bot | **nautilus-v8** (`bots/nautilus-v8`): nautilus-v7 (shipped as submission v7) plus monolith herds and the escort of a monolith's bag (see "v8: v7's zero-gem platform losses") |
-| Code state | v7 is commit `4e81df6` (`bots/nautilus-v7`); v8 with monolith herds is commit `a4ea632`; the escort is in the working tree, not committed |
+| Bot | **nautilus-v8** (`bots/nautilus-v8`): nautilus-v7 (shipped as submission v7) plus monolith herds, the escort of a monolith's bag and hidden-camp awareness (see "v8: v7's zero-gem platform losses" and "v8: deaths to camps") |
+| Code state | v7 is commit `4e81df6` (`bots/nautilus-v7`); v8 is commit `3ba93a6` (monolith herds `a4ea632`, escort `3ba93a6`) |
 | Last updated | 2026-11-13 |
-| vs nautilus-v7 | **69/128 as team A, 61/128 as team B** (130/256, gem margin +1.5k; before the escort 126, -1.3k). Off the monolith-only maps the logic is v7's: the other differences are noise |
-| vs nautilus-v6 | **83/128 as team A, 93/128 as team B** (176/256, gem margin +48.7k; before the escort 174, +45.0k; v7 re-run the same day 80 + 92 = 172, +44.0k). v7 before focus fire and the pre-started recall 162/256; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
+| vs nautilus-v7 | **64/128 as team A, 74/128 as team B** (138/256, gem margin +8.9k; before the camp-death fixes 130, +1.5k; before the escort 126, -1.3k) |
+| vs nautilus-v6 | **86/128 as team A, 84/128 as team B** (170/256, gem margin +44.3k; before the camp-death fixes 176, +48.7k; v7 re-run the same day 80 + 92 = 172, +44.0k). Runs of the same code after no-op changes gave 155-167 for v7: the mirror is that noisy |
 | vs nautilus-v5 | not run for v8. v7: **109/128 as team A, 109/128 as team B** (218/256, gem margin +80.4k; v6: 191/256) |
-| vs CB | 126/128 as team A (before the escort 125; v7 125; v6 124) |
+| vs CB | 125/128 as team A (before the camp-death fixes 126; v7 125; v6 124) |
 | Out-of-fuel turns | 7.1-7.6 a game over both teams' pools against v6 / v5 (v7 before: 6.7-6.8), 6.7 against CB (6.8) |
 | Platform (v7, 2026-11-11/13) | 27 losses with 0 gems scored (`replays/platform-v7-loss-gems-0`): see "v8: v7's zero-gem platform losses" |
 | Platform (v6, 491 games, 2026-11-10/11) | ranked 236 wins, 141 losses; unranked 46 wins, 68 losses (several far stronger teams) |
-| Replays | current code: `replays/v8e-v8-vs-v7`, `v8e-v7-vs-v8`, `v8e-v8-vs-v6`, `v8e-v6-vs-v8`, `v8e-v8-vs-CB`; v8 before the escort: `v8-final-*`; v7: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
+| Replays | current code: `replays/v8g-v8-vs-v7`, `v8g-v7-vs-v8`, `v8g-v8-vs-v6`, `v8g-v6-vs-v8`, `v8g-v8-vs-CB`; before the camp-death fixes: `v8e-*`; before the escort: `v8-final-*`; v7: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
 
 ## Scorecard
 
@@ -36,7 +36,7 @@ champion-fight rows should have moved; the pre-started recall moves the going-ho
 | First capture, mean round | 109 | 155 | 133 | behind |
 | Walking turns per capture | 41 | 71 | 73 | far behind |
 | Camp damage taken per 1,000 dealt | 221 | 375 | 361 | far behind |
-| Deaths to camps per 1,000 rounds (v6 vs v5 locally: 1.34, v5 1.65; v6 vs CB 1.03) | 0.77 | 2.52 | 1.85 | behind |
+| Deaths to camps per 1,000 rounds (v8 locally, all five pools: 0.68-0.90, before the hidden-camp fixes 0.94-1.61; v6 vs v5 locally: 1.34, v5 1.65; v6 vs CB 1.03) | 0.77 | 2.52 | 1.85 | close (v8) |
 | Monster fights by 2+ champions, one capturer | 54% | 71% | 74% | ✅ (a little more than Mite) |
 | Monster captures shared | 9% | 2% | 3% | ✅ |
 | Capturer when in the fight: Marcella / VV / Vendetta / HoR / Issac / Cassi | 76 / 64 / 35 / 30 / 13 / 5% | 84 / 66 / 42 / 34 / 23 / 4% | 87 / 65 / 43 / 34 / 16 / 6% | ✅ |
@@ -267,8 +267,12 @@ clusters; opponents commit their whole team to those groups, we farmed the gold.
   it (or heads for our altar when it is out of sight) and hits the enemies nearest to it first (`Bot.escort`). With
   enemies within 8 tiles of it or the altar and fewer than two escorts within 3, the carrier holds back for up to
   15 turns (`Bot.await_escort`). 00contest: 3 of 4 mirror games won (before 0 of 4); in a logged game against v6,
-  4 of our 5 monolith bags were banked. Still open: our first monolith there comes around round 1,000-1,500,
-  opponents' on the platform from round 747-871.
+  4 of our 5 monolith bags were banked. Our first monolith there comes around round 1,000-1,500, opponents' on
+  the platform from round 747-871. Tried and dropped: starting the monolith herds earlier (`zzmh-*`, 00contest
+  and 03homonoliths against v7, v6, v5 and CB, 16 games each): rounds 400 / 500 / 600 / 700 / 800 / 900 won
+  9 / 11 / 10 / 11 / 13 / 13 (gem margin +6.9k / +7.8k / +7.6k / +7.2k / +10.0k / +10.6k). Going in before the
+  team has its items doesn't make the first 00contest monolith come sooner (rounds 1,358-1,868 or never from round
+  400; 994-1,682 from 800): the platform opponents' earlier captures come from more damage, not an earlier start.
 - **00stampede herd (9 games), open.** Opponents hold the herd from round ~700-900 and take it 3-8 times a game; we
   took it once in 2 games and lost both bags on the way home (177 gems each), and had well under one champion on
   it on average. Tried and dropped: keeping the herd a whole-team target after `lone_risk` clears (party = the
@@ -281,6 +285,29 @@ clusters; opponents commit their whole team to those groups, we farmed the gold.
   only free altar tile.
 - **Short games (3: 00the-line, 04sanctum, 00vault)**: outplayed. 00the-line: Cassi died carrying 161 gems and
   Issac 165 (killed 7 turns into a 17-turn tribute).
+
+## v8: deaths to camps
+
+From platform match `01a1d68d` (02fields, lost 543-1024): 8 of our 25 deaths were to camps. Over v8's local pool
+against v6 (128 games), 192 deaths to camps: 76 to a camp the champion hadn't hit in 20 rounds (walking, retreating
+or waiting in its reach), 46 to a camp only allies fought, 32 fighting one alone, 38 with allies.
+
+- **Hidden camps** (`Bot.note_hit`, `hidden_reach`, `recall_safe`, `step_out_of_hidden_reach`). Camps see
+  through bushes and we don't. A camp in a bush hit us while `is_safe_to_recall()` saw nothing, so the champion
+  started a recall, the next hit cancelled it, and it started again until it died standing still. A logging run
+  showed the camp tiles hitting us were never in sight. Now a health loss that nothing in sight explains (no enemy
+  champion within 6, no awake camp we see reaching us) blocks recalls for 3 rounds. The champion steps out of
+  reach of the live camp tiles it can't see, using each group's longest range: wolf 3, elk and golem 4,
+  monolith 5. Stand-still recalls under camp fire went from 2,765 to 207 over five pools.
+- **Escape routes** (`Bot.camp_reach`): `back_off` and `retreat`'s walk home go around the reach of awake camps
+  (seen, plus hidden ones after an unexplained hit) when a way exists, else the old way.
+- Together: deaths to camps 959 -> 610 over the five pools (v7, v6 both sides, CB), 0.68-0.90 per 1,000 rounds
+  (Mite 0.77). Wins: 138/256 against v7 (+8.9k), 170/256 against v6 (+44.3k), 125/128 against CB (before:
+  130, 176, 126; within the noise). Deaths to champions unchanged (3,964 -> 3,927).
+- Tried and dropped: a hurt champion (below FIGHT_HEALTH) walking to its target around other groups' awake reach
+  (`v8s3-*`): camp deaths 615, no better; wins 141 / 170 / 124.
+- Not touched: fighting golems and elk alone (about 1 in 6 camp deaths); squads for every tough group cost wins
+  before (188 -> 134/256).
 
 ## Where v8 differs from Mite (next suggested improvements)
 
