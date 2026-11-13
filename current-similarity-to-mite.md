@@ -7,22 +7,24 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 
 | | |
 |---|---|
-| Bot | **nautilus-v7** (`bots/nautilus-v7`): nautilus-v6 plus the changes of 2026-11-11 from v6's 491 platform games (see "v7: inefficiencies from v6's platform games") |
-| Code state | v7 is commit `421fc2f`; focus fire and the pre-started recall are in the working tree, not committed |
-| Last updated | 2026-11-11 |
-| vs nautilus-v6 | **81/128 as team A, 93/128 as team B** (174/256, gem margin summed over both sides +44.4k). Before focus fire and the pre-started recall 162/256, +35.9k; before the ranged gap-close 159/256, +29.6k; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
-| vs nautilus-v5 | **109/128 as team A, 109/128 as team B** (218/256, gem margin +80.4k; before focus fire and the pre-started recall 222/256, +85.9k; before the gap-close 204/256; v6: 191/256) |
-| vs CB | 125/128 as team A (before focus fire and the pre-started recall 122; v6: 124) |
+| Bot | **nautilus-v8** (`bots/nautilus-v8`): nautilus-v7 (shipped as submission v7) plus monolith herds (see "v8: v7's zero-gem platform losses") |
+| Code state | v7 is commit `4e81df6` (`bots/nautilus-v7`); v8 is in the working tree, not committed |
+| Last updated | 2026-11-13 |
+| vs nautilus-v7 | **65/128 as team A, 61/128 as team B** (126/256, gem margin -1.3k: even; the difference is on the monolith-only maps) |
+| vs nautilus-v6 | **83/128 as team A, 91/128 as team B** (174/256, gem margin +45.0k; v7 re-run the same day 80 + 92 = 172, +44.0k). v7 before focus fire and the pre-started recall 162/256; runs of the same code after no-op changes gave 155-167: the mirror is that noisy |
+| vs nautilus-v5 | not run for v8. v7: **109/128 as team A, 109/128 as team B** (218/256, gem margin +80.4k; v6: 191/256) |
+| vs CB | 125/128 as team A (v7 125; v6 124) |
 | Out-of-fuel turns | 7.1-7.6 a game over both teams' pools against v6 / v5 (v7 before: 6.7-6.8), 6.7 against CB (6.8) |
+| Platform (v7, 2026-11-11/13) | 27 losses with 0 gems scored (`replays/platform-v7-loss-gems-0`): see "v8: v7's zero-gem platform losses" |
 | Platform (v6, 491 games, 2026-11-10/11) | ranked 236 wins, 141 losses; unranked 46 wins, 68 losses (several far stronger teams) |
-| Replays | current code: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
+| Replays | current code: `replays/v8-final-v8-vs-v7`, `v8-final-v7-vs-v8`, `v8-final-v8-vs-v6`, `v8-final-v6-vs-v8`, `v8-final-v8-vs-CB`; v7: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
 
 ## Scorecard
 
 Measured with the scripts in `replays/analysis-tools/farming/` on the replays above, averaged over the 39 Mite
 maps where every side captures (same method as `mite-attack-farming-analysis.md`). "v5 vs CB" and "v5 vs v4"
 are v5 (squads); Mite's numbers are from its 114 ladder wins. **Not re-measured since the v6 stall fixes, nor for
-v7** (v7 changes the order camps are hit in and how we back off, so "camp damage taken", "deaths to camps" and the
+v7 or v8** (v7 changes the order camps are hit in and how we back off, so "camp damage taken", "deaths to camps" and the
 champion-fight rows should have moved; the pre-started recall moves the going-home rows).
 
 | Metric | Mite | v5 vs CB | v5 vs v4 | Verdict |
@@ -49,7 +51,7 @@ champion-fight rows should have moved; the pre-started recall moves the going-ho
 | Vesper Vale attack reset on champion-attack turns | 28% | 9% | | behind |
 | Dashes on champion-attack turns (VV / Vendetta / Issac) | 16 / 25 / 17% | 0 / 8 / 2% | | far behind |
 
-## What v7 does like Mite
+## What v8 does like Mite
 
 **Draft** (`draft.py`)
 - Mite's fixed pick list per team size: 5 picks VV, Vendetta, HoR, Marcella, Cassi & Issac; 4 picks without
@@ -66,7 +68,8 @@ champion-fight rows should have moved; the pre-started recall moves the going-ho
 - The draft opens the first picks in pairs on the richest monster groups near our spawn (VV with Vendetta, HoR
   with Marcella; C&I share a slot) and one champion on cluster groups.
 - Own third first, the middle as the game goes on, never the enemy third. Monoliths only after round 800 and
-  only when ahead.
+  only when ahead, except (v8) when monoliths hold every gem in our own and the middle third: then they are
+  whole-team herds from round 800, ahead or not (see "v8: v7's zero-gem platform losses").
 - Scoring counts the five capture turns, the squad sharing the clear, and extra trips home for tough groups.
 
 **Tributes** (`bot.py` deposit / choose_altar)
@@ -150,7 +153,9 @@ champion-fight rows should have moved; the pre-started recall moves the going-ho
   every turn and we can't step there), and a champion hit on our spawn every turn steps out of reach on the spawn or,
   above 45% health, goes out. v5 stood on its spawn trading hits for 2,000 rounds (0-0); v6 farms.
 - Tried and reverted: monoliths "when not behind" instead of "when ahead". At 0-0 it sent v6 at the 03homonoliths
-  monoliths (68-143k camp damage, no gems) and lost the gold tiebreak; Mite also leaves them (0-0 there).
+  monoliths (68-143k camp damage, no gems) and lost the gold tiebreak; Mite also leaves them (0-0 there). v8 sends
+  the whole team there instead, rallying out of reach first (herd machinery), and only on maps where monoliths
+  are the only gems: 03homonoliths 1200-0 in all four mirror games against v6 and v7.
 
 **Prizes** (v6; `draft.prize_groups`, from the analysis of v5's 146 platform losses)
 - A prize is a group in the middle third (walk from both spawns) that earns at least 15% of the map's gems per
@@ -242,7 +247,35 @@ Still open, from the same games:
 - Groups reachable only by a dash or a teleport crystal (adgato-gemcombat4's pocket: one opponent took it 11
   times; 01islands has 38 such groups). Hops are still switched off.
 
-## Where v7 differs from Mite (next suggested improvements)
+## v8: v7's zero-gem platform losses
+
+From `replays/platform-v7-loss-gems-0` (27 losses, made with `scripts/scrape_version.py --version 7 --outcome loss
+--gems-scored-exactly 0`). On every one of those maps the gems sit in one or two groups and the rest is gold
+clusters; opponents commit their whole team to those groups, we farmed the gold.
+
+- **Monolith deadlock (8 games: 00contest x6, 03homonoliths x2), fixed in v8.** `score_groups` allowed monoliths
+  only when ahead; with monoliths as the only gems we can never get ahead (two games ended 0-0, lost on gold).
+  We cleared 84-239 gold groups a game; 03homonoliths' own three monoliths (600 gems) stand 1 step from our spawn.
+  Opponents took them with the whole team from round 720-870. v8: `farming.monolith_jackpots` (monoliths, when
+  no other group in our own or the middle third gives gems) are added to the herds from MONOLITH_ROUND
+  (`Bot.score_groups`, `Bot.party_for`). Still open on 00contest: our first monolith comes late (rounds
+  1,491-1,820 against v6 / v7) and the capturer is killed walking home with the 200 gems; v6 and v7 then lead and
+  take the monoliths themselves (v8 lost 00contest in all four mirror games, v7 split them 0-0 on gold; v8 beats
+  CB there 1000-0).
+- **00stampede herd (9 games), open.** Opponents hold the herd from round ~700-900 and take it 3-8 times a game; we
+  took it once in 2 games and lost both bags on the way home (177 gems each), and had well under one champion on
+  it on average. Tried and dropped: keeping the herd a whole-team target after `lone_risk` clears (party = the
+  whole team): 122/256 against v7 (gem margin -3.9k), 149 against v6, 121 against CB (`v8a-*`).
+- **01elk-arena centre group (2 games), open.** The only gem group (2 elk, 6 gem clusters) is 8 steps from both
+  spawns; the opponent captured it on every respawn from round 47-99 and we died there 19 times in one game.
+- **Altar gates (5 games: 01boss-battle x3, 02guardians x2), open.** Against Team 1 we died to the 01boss-battle
+  monoliths 38 times (rounds 329-884) without killing them; opponents clear them around round 910 and bank
+  700-900 at once. Once we cleared the gate (round 1,066) carrying 462 gems and never tributed: the enemy held the
+  only free altar tile.
+- **Short games (3: 00the-line, 04sanctum, 00vault)**: outplayed. 00the-line: Cassi died carrying 161 gems and
+  Issac 165 (killed 7 turns into a 17-turn tribute).
+
+## Where v8 differs from Mite (next suggested improvements)
 
 In rough order of expected gain. Each one is Mite behaviour from the analysis files, not a tweak aimed at v4.
 

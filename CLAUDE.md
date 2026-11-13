@@ -1,8 +1,8 @@
 # Cambridge Battlecode – Magic Water
 
-Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus-v7`** (started 2026-11-11 as a copy of v6).
-`bots/nautilus-v6` is the previous version (live on the platform as submission v6), kept unchanged as the opponent
-to beat; `bots/nautilus-v5` and `bots/nautilus-v4` are older and also kept unchanged. Improvements must copy Mite or
+Python bots for Cambridge Battlecode (SDK 5.0.1). Our main bot is **`bots/nautilus-v8`** (started 2026-11-13 as a copy of v7).
+`bots/nautilus-v7` is the previous version (live on the platform as submission v7), kept unchanged as the opponent
+to beat; `bots/nautilus-v6`, `bots/nautilus-v5` and `bots/nautilus-v4` are older and also kept unchanged. Improvements must copy Mite or
 remove an inefficiency seen in our own platform games (wasted turns, free hits given away), not exploit one opponent.
 
 ## Game rules (always loaded)
@@ -47,9 +47,9 @@ exploit v4, so the gaps list only Mite behaviour from the two analysis files.
 
 ## Layout
 
-- `bots/nautilus-v7/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
+- `bots/nautilus-v8/src/`: the bot that ships. `main.py` is the entry point (draft vs. gameplay dispatch,
   catches every exception and prints `bot error: ...`), `bot.py` holds the gameplay logic, plus `draft.py` and `randomness.py`.
-- `bots/nautilus-v7/tests/`: host-side tests (unit / property / integration / contract). They run against a
+- `bots/nautilus-v8/tests/`: host-side tests (unit / property / integration / contract). They run against a
   **fake `cambc`** in `tests/fakes/cambc`, not the real engine.
 - `bots/CB`, `bots/first-bot`: older/reference bots, used as opponents. Not linted.
 - `maps/`: map pool (`*.map26a`). `replays/`: match output (git-ignored).
@@ -60,8 +60,8 @@ exploit v4, so the gaps list only Mite behaviour from the two analysis files.
 The `cambc` CLI lives in the venv (it's not on PATH): `.venv/bin/cambc`. Run from the repo root.
 
 ```bash
-.venv/bin/cambc run nautilus-v7 CB --map 00expanse         # full match, replay goes to replays/
-.venv/bin/cambc run nautilus-v7 CB --map 00expanse --rounds 300 --release   # platform-like build
+.venv/bin/cambc run nautilus-v8 CB --map 00expanse         # full match, replay goes to replays/
+.venv/bin/cambc run nautilus-v8 CB --map 00expanse --rounds 300 --release   # platform-like build
 .venv/bin/cambc view                                        # open the most recent replay
 .venv/bin/cambc bundle / submit                             # package / upload a bot
 ```
@@ -105,7 +105,9 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   already downloaded for that version are hard-linked, not fetched again), plus `index.json` / `matches.csv` (result, side, opponent, drafts, gems,
   deaths to champions / camps, kills, out-of-fuel turns, bot errors) and prints win rates by side, map, opponent and
   champion. `--outcome win|loss` and `--tiebreak [gems gold kills side]` (games that reached round 2,000; with no kind,
-  any tiebreak) download and report only those games; the index keeps every match saved so far. The platform
+  any tiebreak) download and report only those games; `--gems-scored-exactly N` / `--gems-scored-less-than N` keep
+  only games where we ended on exactly N / fewer than N tributed gems (folders `-gems-N` / `-gems-under-N`; the match
+  list has no score, so it reads each summary, caching new ones in `platform-v<N>-summaries`). The index keeps every match saved so far. The platform
   never records a draw: games level on gems are decided on gold, kills, then team B. The `tiebreak` column says
   which tiebreak decided a game (empty when a team reached 1,000 gems); matches with status `error` are listed. Re-runs only fetch new matches (~5 s each). Needs `cambc login`. The first match group after a switch
   can still be played by the previous submission (v5's first group crashed with v4's altar-lock bug), so each
@@ -174,14 +176,21 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
     whole-team targets, banking before round 2,000, ranged gap-close): `v7-final-v7-vs-v6` + `v7-final-v6-vs-v7`
     84 + 78 = 162/256 against v6, `v7-final-v7-vs-v5` + `v7-final-v5-vs-v7` 115 + 107 = 222/256 against v5
     (v6: 191), `v7-final-v7-vs-CB` 122/128. v6 against itself: team A wins 77/128.
-  - v7 + focus fire (shared-memory byte 7) + recall started at the end of every safe turn (the current code):
+  - v7 + focus fire (shared-memory byte 7) + recall started at the end of every safe turn (v7 as shipped):
     `v7-fr-v7-vs-v6` + `v7-fr-v6-vs-v7` 81 + 93 = 174/256 against v6, `v7-fr-v7-vs-v5` + `v7-fr-v5-vs-v7`
     109 + 109 = 218/256 against v5, `v7-fr-v7-vs-CB` 125/128. Each part alone: `zzfocus-*` 167 + 209 + 121,
     `zzprerec-*` 158 + 211 + 125; `zzboth2-*` (+ melee step to the focus target, dropped) 170 + 209 + 125.
   - Chasing the enemy we hit as far as we see it (Mite's long chases), dropped: `zzchase-*` (into the enemy third
     too) 174 + 208 + 125 (v6 / v5 / CB), `zzchase2-*` (not into the enemy third) 179 + 200 + 125, `zzchase3-*`
     (back off when any other enemy is within 8 tiles unless the enemies' health is below ours) 136 + 198 + 121.
-  - **Only the `v7-final-*`, `v7-fr-*` and `zz*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
+  - v8 (monoliths holding every gem in reach are whole-team herds from round 800, ahead or not; the current code):
+    `v8-final-v8-vs-v7` + `v8-final-v7-vs-v8` 65 + 61 = 126/256 against v7 (gem margin -1.3k: even),
+    `v8-final-v8-vs-v6` + `v8-final-v6-vs-v8` 83 + 91 = 174/256 against v6 (v7 re-run the same day: `v8base-*` 80 +
+    92 = 172), `v8-final-v8-vs-CB` 125/128. 03homonoliths 1200-0 in all four mirror games (v7: 0-0). Dropped:
+    `v8a-*` (+ herds kept as whole-team targets after `lone_risk` clears) 122 / 149 / 121 (v7 / v6 / CB);
+    `v8m-*` (the monolith fix through a per-scoring herd set: more fuel each rescore, so ~100 of 128 games
+    differ from v7) 136 / 149 / 124.
+  - **Only the `v7-final-*`, `v7-fr-*`, `v8*` and `zz*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
     listed here, `platform-v5`, `platform-v6-*`, `mite-wins`, the layouts and most of `analysis-tools/farming`
     are gone until re-downloaded / re-run (see "Lost replays" in `current-similarity-to-mite.md`).
     `replays/analysis-tools/v7/` holds the scripts and cached results of the v7 analysis.
