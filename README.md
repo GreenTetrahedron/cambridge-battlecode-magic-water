@@ -1,11 +1,10 @@
-# Magic Water — Cambridge Battlecode 2026
+# Team Magic Water — Cambridge Battlecode 2026
 
 Our team's bot for **Cambridge Battlecode 2026** (`cambc2026a`), written in Python on SDK 5.0.1.
 The bot is called **nautilus**.
 
 | | |
 |---|---|
-| Team | Magic Water: Tajnim Abdul, Hamza Maniar, Green Tetrahedron |
 | Current bot | [`bots/nautilus-v8`](bots/nautilus-v8) |
 | Best platform record | v6: 236 W / 141 L ranked |
 
