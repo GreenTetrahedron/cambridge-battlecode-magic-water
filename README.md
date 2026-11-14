@@ -1,12 +1,8 @@
 # Team Magic Water — Cambridge Battlecode 2026
 
 Our team's bot for **Cambridge Battlecode 2026** (`cambc2026a`), written in Python on SDK 5.0.1.
-The bot is called **nautilus**.
+The bot is called **nautilus**. We saw the biggest rise in elo after releasing v6 (236 W / 141 L in ranked platform games)
 
-| | |
-|---|---|
-| Current bot | [`bots/nautilus-v8`](bots/nautilus-v8) |
-| Best platform record | v6: 236 W / 141 L ranked |
 
 ## Strategy
 
@@ -59,16 +55,16 @@ The `cambc` CLI is in `.venv`, so run commands from the repo root.
 .venv/bin/python -m pytest
 ```
 
-`scripts/run_matches.py` plays the full 128-map pool in about a minute. `scripts/scrape_version.py` downloads our
-platform games for analysis.
+`scripts/run_matches.py` plays the full 128-map pool in about a minute. However it doesn't work anymore as there are no maps to play in since the competition ended.
+
+`scripts/scrape_version.py` downloads our platform games for analysis. 
 
 ## Layout
 
 ```
 bots/nautilus-v8/src/   the bot: main.py, bot.py, draft.py, map_plan.py, farming.py, casting.py, shopping.py
 bots/nautilus-v8/tests/ unit, property, integration and contract tests, run against a fake engine
-bots/nautilus-v4..v7/   older versions, kept as opponents
+bots/nautilus-v4..v7/   older versions which were kept as opponents to verse against each newer version
 bots/CB/                our reference opponent
-maps/                   the map pool
 scripts/                match runner and platform scraper
 ```
