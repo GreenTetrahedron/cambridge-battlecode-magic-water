@@ -183,11 +183,21 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
   - Chasing the enemy we hit as far as we see it (Mite's long chases), dropped: `zzchase-*` (into the enemy third
     too) 174 + 208 + 125 (v6 / v5 / CB), `zzchase2-*` (not into the enemy third) 179 + 200 + 125, `zzchase3-*`
     (back off when any other enemy is within 8 tiles unless the enemies' health is below ours) 136 + 198 + 121.
+  - Cassi & Issac gold, all dropped (`ci-*`, details in `current-similarity-to-mite.md`; wins vs v7 / v6 / CB,
+    baseline `v8g-*` 138 / 170 / 125): pairing 107 / 162 / 126, higher recall / fight lines 133 / 164 / 124, both
+    114 / 143 / 125, catch-up captures 114 / 146 / 123, own cluster groups 122 / 165 / 124, catch-up + clusters
+    130 / 157 / 125.
   - v8 + hidden-camp awareness (a hit nothing in sight explains blocks recalls for 3 rounds and steps out of the
-    unseen camp tiles' reach; retreats and back-offs go around awake camps' reach; the current code):
+    unseen camp tiles' reach; retreats and back-offs go around awake camps' reach):
     `v8g-v8-vs-v7` + `v8g-v7-vs-v8` 64 + 74 = 138/256 against v7, `v8g-v8-vs-v6` + `v8g-v6-vs-v8` 86 + 84 =
     170/256, `v8g-v8-vs-CB` 125/128; deaths to camps 959 -> 610 over the five pools. Dropped: hurt champions
     walking around other groups' reach (`v8s3-*`, 141 / 170 / 124, camp deaths 615).
+  - v8 + herd rally of four (a herd no party can clear goes in once four bodies are within 8 tiles, not the whole
+    team; from platform match `01a1d718`, 00stampede 0-1120, where the whole-team wait never gathered in 670
+    rounds; the current code): `rally-A-v8-vs-v7` + `rally-A-v7-vs-v8` 68 + 72 = 140/256, `rally-A-v8-vs-v6` +
+    `rally-A-v6-vs-v8` 85 + 84 = 169/256, `rally-A-v8-vs-CB` 125/128; the code before, re-run with the dead-champion
+    guard (`rally-base-*`): 140 / 173 / 125. On 00stampede, 00pilgrimage and 01starvation herd captures 40-27 ->
+    53-15. Dropped: + a wounded herd needs only a pair (`rally-AB-*`, 139 / 171 / 124, herd captures 54-19).
   - v8 + escort (on those maps the champion carrying a monolith's bag marks itself in shared-memory byte 6 bits
     1-7 and the others guard it): `v8e-v8-vs-v7` + `v8e-v7-vs-v8` 69 + 61 = 130/256 against v7
     (gem margin +1.5k), `v8e-v8-vs-v6` + `v8e-v6-vs-v8` 83 + 93 = 176/256 (+48.7k), `v8e-v8-vs-CB` 126/128.
@@ -201,7 +211,7 @@ HYPOTHESIS_PROFILE=ci .venv/bin/python -m pytest            # thorough property 
     `v8a-*` (+ herds kept as whole-team targets after `lone_risk` clears) 122 / 149 / 121 (v7 / v6 / CB);
     `v8m-*` (the monolith fix through a per-scoring herd set: more fuel each rescore, so ~100 of 128 games
     differ from v7) 136 / 149 / 124.
-  - **Only the `v7-final-*`, `v7-fr-*`, `v8*` and `zz*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
+  - **Only the `v7-final-*`, `v7-fr-*`, `v8*`, `ci-*`, `rally-*`, `platform-v7-*` and `zz*` folders exist.** `replays/` was deleted by mistake on 2026-11-11: every other run
     listed here, `platform-v5`, `platform-v6-*`, `mite-wins`, the layouts and most of `analysis-tools/farming`
     are gone until re-downloaded / re-run (see "Lost replays" in `current-similarity-to-mite.md`).
     `replays/analysis-tools/v7/` holds the scripts and cached results of the v7 analysis.

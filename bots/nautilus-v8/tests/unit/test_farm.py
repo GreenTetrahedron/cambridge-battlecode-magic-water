@@ -364,6 +364,47 @@ def test_an_awake_group_is_fought_without_waiting() -> None:
     assert b.wait_for_squad(me, 0, world.round) is False
 
 
+def herd_lane(mates_near: int, herd: bool = True) -> tuple[World, Bot]:
+    """Me at (0, 1) and five teammates (six bodies, as with Cassi and Issac); an elk (reach 4) at (11, 1), in our
+    sight, that no party of ours can clear: a herd, or (``herd`` False) an altar gate. ``mates_near`` teammates claim
+    it and stand within RALLY_RANGE of it, in our sight; the others are 11 tiles off."""
+    world = farm_world(me_at=(0, 1), width=20, height=3)
+    world.vision_radius = 12
+    near = [world.add_ally(spot) for spot in ((6, 0), (6, 1), (6, 2))]
+    for spot in ((0, 0), (0, 2)):
+        world.add_ally(spot)
+    world.add_camp_group([(11, 1)], hp=2400, kind=bot.farming.C.ELK)
+    b = Bot()
+    b.farm_camps()  # builds the layout
+    b.parties, b.lone_risk = [None], [True]
+    b.altar_gates, b.herd_groups = (set(), {0}) if herd else ({0}, set())
+    for mate in near[:mates_near]:
+        bot.farming.write_claim(b.roster().index(mate), 0)
+    return world, b
+
+
+def test_a_herd_goes_in_with_four_bodies_of_six() -> None:
+    """[00stampede, platform 01a1d718] Waiting for all six bodies never ended (994 turns by the herd, no hit); the
+    opponent took the herd with 2-4 champions."""
+    world, b = herd_lane(mates_near=3)
+    assert b.party_for(0) == 6  # still the whole team's target: the others join as they come
+    me = world.me_champion()
+    assert b.wait_for_squad(me, 0, world.round) is False
+
+
+def test_a_herd_waits_for_four_bodies() -> None:
+    world, b = herd_lane(mates_near=2)
+    me = world.me_champion()
+    assert b.wait_for_squad(me, 0, world.round) is True
+    assert world.attacks() == []
+
+
+def test_an_altar_gate_still_waits_for_the_whole_team() -> None:
+    world, b = herd_lane(mates_near=3, herd=False)
+    me = world.me_champion()
+    assert b.wait_for_squad(me, 0, world.round) is True
+
+
 # ----------------------------------------------------------------- monsters before clusters (v7)
 
 

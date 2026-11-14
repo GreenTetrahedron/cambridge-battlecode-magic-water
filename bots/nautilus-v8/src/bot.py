@@ -51,6 +51,7 @@ PRIZE_HOLD_RANGE: int = 2  # ...this close to its tiles (not on them: that would
 SIDE_TRIP_SLACK: int = 3  # a side trip while a prize respawns must end this many rounds before it is back
 RALLY_RANGE: int = 8  # squad mates this close to a group too tough for one count as there
 RALLY_WAIT: int = 20  # waiting this long for squad mates that don't come: leave the group for now
+RALLY_SQUAD: int = 4  # ...a herd needs this many bodies, not the whole team (the opponents' 2-4 on 00stampede)
 STUCK_TURNS: int = 5  # this many turns without moving or attacking: give the target up
 GIVE_UP_ROUNDS: int = 20  # ...and leave that group alone for this long
 BLOCKED_RESPAWN_GUESS: int = 10  # a respawn held up by someone standing on it: assume it takes this long
@@ -1377,6 +1378,8 @@ class Bot:
         """Step (or dash) towards the nearest tile no awake camp can reach, if one can reach us now. Returns True if
         we moved."""
         position: Vec2 = me.position()
+        if position.x < 0:
+            return False  # killed earlier this turn: a dead champion is at (-1, -1) [02the-pack]
         awake: Bitboard = cambc.vision.awake_camp_tiles() & tiles_around(position, THREAT_RADIUS)
         if awake.is_empty():
             return False
@@ -2165,6 +2168,10 @@ class Bot:
             self.rally_turns = 0
             return False
         need: int = self.party_for(target)
+        if self.herd_groups and target in self.herd_groups:
+            # [00stampede, platform 01a1d718] Waiting for all six bodies (Cassi and Issac are two) never ended: 994
+            # turns by the herd in rounds 500-1,169 and not one hit. The opponent took it with 2-4 champions.
+            need = min(need, RALLY_SQUAD)
         allies: list[Champion] = self.roster()
         tiles: list[Vec2] = self.group_tiles[target]
         near: int = 1

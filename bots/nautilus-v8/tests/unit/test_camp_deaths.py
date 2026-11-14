@@ -119,6 +119,21 @@ def test_a_champion_killed_earlier_this_turn_reads_no_reach() -> None:
     assert b.camp_reach(Vec2(-1, -1)).is_empty()
 
 
+def test_stepping_out_of_reach_after_being_killed_this_turn_does_nothing() -> None:
+    """[02the-pack] A champion killed earlier in its own turn reads position (-1, -1), and the engine raises on
+    boards drawn around it: step_out_of_camp_reach and step_out_of_hidden_reach must not touch it."""
+    world = field()
+    world.round = 10
+    b = Bot()
+    knows_camp(b, world, [(12, 5)], CampType.ELK)
+    b.unseen_until = 12
+    me = cambc.me()
+    world.me_champion().pos = Vec2(-1, -1)
+    assert b.step_out_of_camp_reach(me) is False
+    assert b.step_out_of_hidden_reach(me) is False
+    assert world.moves() == []
+
+
 # ======================================================================= the end of the turn
 
 

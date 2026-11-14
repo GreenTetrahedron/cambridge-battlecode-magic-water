@@ -7,17 +7,18 @@ what it still does differently. **Keep this file current**: see "Keeping this fi
 
 | | |
 |---|---|
-| Bot | **nautilus-v8** (`bots/nautilus-v8`): nautilus-v7 (shipped as submission v7) plus monolith herds, the escort of a monolith's bag and hidden-camp awareness (see "v8: v7's zero-gem platform losses" and "v8: deaths to camps") |
-| Code state | v7 is commit `4e81df6` (`bots/nautilus-v7`); v8 is commit `3ba93a6` (monolith herds `a4ea632`, escort `3ba93a6`) |
+| Bot | **nautilus-v8** (`bots/nautilus-v8`): nautilus-v7 (shipped as submission v7) plus monolith herds, the escort of a monolith's bag, hidden-camp awareness and the herd rally of four (see "v8: v7's zero-gem platform losses", "v8: deaths to camps" and "v8: the herd rally") |
+| Code state | v7 is commit `4e81df6` (`bots/nautilus-v7`); v8 is commit `b85540b` (monolith herds `a4ea632`, escort `3ba93a6`, deaths to camps `b85540b`) plus, not committed yet, the herd rally of four and a guard for a champion killed earlier in its own turn (`step_out_of_camp_reach`) |
 | Last updated | 2026-11-13 |
-| vs nautilus-v7 | **64/128 as team A, 74/128 as team B** (138/256, gem margin +8.9k; before the camp-death fixes 130, +1.5k; before the escort 126, -1.3k) |
-| vs nautilus-v6 | **86/128 as team A, 84/128 as team B** (170/256, gem margin +44.3k; before the camp-death fixes 176, +48.7k; v7 re-run the same day 80 + 92 = 172, +44.0k). Runs of the same code after no-op changes gave 155-167 for v7: the mirror is that noisy |
+| vs nautilus-v7 | **68/128 as team A, 72/128 as team B** (140/256, gem margin +8.7k; the same code before the herd rally, re-run: 64 + 76 = 140, +9.2k; before the camp-death fixes 130, +1.5k; before the escort 126, -1.3k) |
+| vs nautilus-v6 | **85/128 as team A, 84/128 as team B** (169/256, gem margin +44.4k; before the herd rally, re-run: 87 + 86 = 173, +42.7k; before the camp-death fixes 176, +48.7k; v7 re-run the same day 80 + 92 = 172, +44.0k). Runs of the same code after no-op changes gave 155-167 for v7: the mirror is that noisy |
 | vs nautilus-v5 | not run for v8. v7: **109/128 as team A, 109/128 as team B** (218/256, gem margin +80.4k; v6: 191/256) |
-| vs CB | 125/128 as team A (before the camp-death fixes 126; v7 125; v6 124) |
+| vs CB | 125/128 as team A (before the herd rally 125; before the camp-death fixes 126; v7 125; v6 124) |
 | Out-of-fuel turns | 7.1-7.6 a game over both teams' pools against v6 / v5 (v7 before: 6.7-6.8), 6.7 against CB (6.8) |
+| Platform (v8, 2026-11-13) | `01a1d718`, 00stampede, lost 0-1120 to "the uncancelables": see "v8: the herd rally" |
 | Platform (v7, 2026-11-11/13) | 27 losses with 0 gems scored (`replays/platform-v7-loss-gems-0`): see "v8: v7's zero-gem platform losses" |
 | Platform (v6, 491 games, 2026-11-10/11) | ranked 236 wins, 141 losses; unranked 46 wins, 68 losses (several far stronger teams) |
-| Replays | current code: `replays/v8g-v8-vs-v7`, `v8g-v7-vs-v8`, `v8g-v8-vs-v6`, `v8g-v6-vs-v8`, `v8g-v8-vs-CB`; before the camp-death fixes: `v8e-*`; before the escort: `v8-final-*`; v7: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
+| Replays | current code: `replays/rally-A-v8-vs-v7`, `rally-A-v7-vs-v8`, `rally-A-v8-vs-v6`, `rally-A-v6-vs-v8`, `rally-A-v8-vs-CB`; before the herd rally: `rally-base-*` (re-run with the guard) and `v8g-*`; before the camp-death fixes: `v8e-*`; before the escort: `v8-final-*`; v7: `replays/v7-fr-v7-vs-v6`, `v7-fr-v6-vs-v7`, `v7-fr-v7-vs-v5`, `v7-fr-v5-vs-v7`, `v7-fr-v7-vs-CB`; v7 before focus fire and the pre-started recall: `v7-final-*` (re-run on 2026-11-11). **Every other replay folder was deleted by mistake on 2026-11-11** (platform games, Mite's wins, all earlier reference runs, the map layouts and most of `replays/analysis-tools/farming`): see "Lost replays" at the end |
 
 ## Scorecard
 
@@ -197,7 +198,8 @@ even outnumbered. Kept in v7 (each is wasteful against any opponent, none is aim
   of three can clear, and whose camps together hit for at most 360, is a whole-team target from round 500, with
   the altar-gate machinery (rally out of reach, go in together). 00stampede: one herd is every gem on the map;
   v6 took it once or never before round 1,400 (0-354 gems in three platform losses, opponents from round
-  711-864). v7 locally: 4-6 times a game from round 617-1254; 00pilgrimage 7-8 times from round 566-784.
+  711-864). v7 locally: 4-6 times a game from round 617-1254; 00pilgrimage 7-8 times from round 566-784. v8: four bodies near
+  are enough (the whole-team wait never gathered on the platform: see "v8: the herd rally").
 - **The last rounds** (`choose_altar`): any bag goes to the altar while the trip still fits before round 2,000.
   Two of v6's 22 tiebreak losses had more gems in our bags than the gap (04wheel 912-924 with 23 carried).
 - **Ranged gap-close** (`Bot.close_in`, from 20 Mite games read turn by turn, see
@@ -273,9 +275,9 @@ clusters; opponents commit their whole team to those groups, we farmed the gold.
   9 / 11 / 10 / 11 / 13 / 13 (gem margin +6.9k / +7.8k / +7.6k / +7.2k / +10.0k / +10.6k). Going in before the
   team has its items doesn't make the first 00contest monolith come sooner (rounds 1,358-1,868 or never from round
   400; 994-1,682 from 800): the platform opponents' earlier captures come from more damage, not an earlier start.
-- **00stampede herd (9 games), open.** Opponents hold the herd from round ~700-900 and take it 3-8 times a game; we
-  took it once in 2 games and lost both bags on the way home (177 gems each), and had well under one champion on
-  it on average. Tried and dropped: keeping the herd a whole-team target after `lone_risk` clears (party = the
+- **00stampede herd (9 games), partly fixed (see "v8: the herd rally").** Opponents hold the herd from round
+  ~700-900 and take it 3-8 times a game; we took it once in 2 games and lost both bags on the way home (177 gems
+  each), and had well under one champion on it on average. The cause: the whole-team rally never gathered. Tried and dropped: keeping the herd a whole-team target after `lone_risk` clears (party = the
   whole team): 122/256 against v7 (gem margin -3.9k), 149 against v6, 121 against CB (`v8a-*`).
 - **01elk-arena centre group (2 games), open.** The only gem group (2 elk, 6 gem clusters) is 8 steps from both
   spawns; the opponent captured it on every respawn from round 47-99 and we died there 19 times in one game.
@@ -308,6 +310,68 @@ or waiting in its reach), 46 to a camp only allies fought, 32 fighting one alone
   (`v8s3-*`): camp deaths 615, no better; wins 141 / 170 / 124.
 - Not touched: fighting golems and elk alone (about 1 in 6 camp deaths); squads for every tough group cost wins
   before (188 -> 134/256).
+
+## v8: Cassi & Issac gold (all tried and dropped, 2026-11-13)
+
+Cassi & Issac earn 287 / 377 gold per 1,000 rounds in v8's pools (`v8g-*`), against Marcella 1,531 and VV 1,842.
+They attack camps on 15-16% of their turns and land as many last hits as Vendetta, but capture half as often
+(last in the capture order). They die 1.96 times per 1,000 rounds (the others 0.5-0.8), 89% to champions, a
+median 10 tiles apart. Mite's pair is as poor (240 / 340 a game). Tried in order, each over the five pools
+(v7 and v6 both sides, CB), against the baseline of 138 / 170 / 125 wins and team gold 5,614 per 1,000 rounds:
+
+| Try | Cassi / Issac gold per 1,000 rounds | C&I deaths per 1,000 rounds | Wins vs v7 / v6 / CB | Team gold |
+|---|---|---|---|---|
+| 1a, Cassi takes Issac's target (`ci-ci1a-*`) | 155 / 386 | 1.84 | 107 / 162 / 126 | 5,350 |
+| 1b, recall at 60% and fight from 65% (`ci-ci1b-*`) | 285 / 363 | 1.63 | 133 / 164 / 124 | 5,574 |
+| 1a + 1b (`ci-ci1ab-*`) | 148 / 366 | 1.53 | 114 / 143 / 125 | 5,308 |
+| 2, catch-up captures: a C&I 300 gold of items behind the richest squad mate keeps the capture (`ci-ci2-*`) | 568 / 706 | 1.84 | 114 / 146 / 123 | 5,260 |
+| 3, a C&I that far behind scores cluster groups x2 and joins no party (`ci-ci3-*`) | 358 / 428 | 1.97 | 122 / 165 / 124 | 5,625 |
+| 4, steps 2 + 3 (`ci-ci4-*`) | 526 / 614 | 1.87 | 130 / 157 / 125 | 5,456 |
+
+- Pairing makes Issac take every shared capture, so Cassi's gold halves.
+- Moving rewards off Marcella and VV costs more team gold than the pair gains (their passives multiply it), and
+  wins fall.
+- The linked caution (1b) cuts C&I deaths 17% without costing wins, but doesn't raise their gold.
+- Allies' `item_count()` is readable in the real engine when in sight (checked on 00expanse / 02fields).
+- v8 stays as committed in `b85540b`.
+
+## v8: the herd rally (platform match 01a1d718, 2026-11-13)
+
+Lost 0-1120 on 00stampede (v8 live) to "the uncancelables" (HoR, Marcella, VV, Vendetta, Ryth). Every gem there
+is in one herd (6 elk, 10 gem clusters, 4 gold clusters: 160 gems, respawn 60) in the east middle; the rest is
+gold clusters (each side's row of 40-gold pairs, two contested 80-gold groups in the west middle).
+
+**Why we scored 0 (fixed).** From round 500 the herd rule sends the whole team, and `wait_for_squad` holds each
+champion out of reach until every living body (six: Cassi and Issac are two) is within 8 tiles and in sight. That
+never happened: in rounds 500-1,169, 994 of our turns within 10 tiles of the herd and not one hit, at most 5 bodies
+there at once (3 rounds). Nobody touched the herd before round 1,172; then the opponent took it 7 times out of 7.
+The same locally: `v8g-v8-vs-v7` / `v8g-v7-vs-v8` had 0 herd hits and ~800 waiting turns in rounds 500-1,099.
+v8 now goes in at a herd with four bodies near (`RALLY_SQUAD`; altar gates and monolith herds still wait for the
+whole team, and the herd stays the whole team's target, so the rest join as they come).
+
+| Five pools (wins vs v7 / v6 / CB, gem margin) | Herd maps (00stampede, 00pilgrimage, 01starvation, 15 games) |
+|---|---|
+| before (`rally-base-*`): 140 / 173 / 125, +148.9k | won 10, herd captures 40-27, gem margin +3.6k, 8,130 turns waiting by the herd in rounds 500-1,099 |
+| four bodies (`rally-A-*`, kept): 140 / 169 / 125, +150.8k | won 11, herd captures 53-15, +6.5k, 7,057 turns waiting |
+| + a wounded herd needs a pair (`rally-AB-*`, dropped) | won 11, herd captures 54-19, +4.7k, 6,961 turns waiting |
+
+On 00stampede the first herd hit came at rounds 541-715 (before 557-1,188) and the first capture at 688-1,054 in
+four of five games (before 828-1,395). Deaths to camps over the five pools: 626 (before 620).
+
+**How the opponent played** (not copied, recorded for later):
+- Opening: Ryth alone cleared their row; the other four held the two contested gold groups (48% of their turns,
+  standing by them between respawns) and won the fights there: 38 captures before round 1,170, ours 0.
+- Gold 1,184 / 586 at round 200, 8,002 / 2,991 at round 1,170 (before any gems), 17.3k / 5.6k at the end. Items:
+  Treasure, Jungle (all five by round 415), Monster, Durability, then Bruiser stacking (their VV: 28 Bruiser of
+  Strength). Per hit their VV did 220 before round 1,170 and 425 after (ours 67 / 135), their Vendetta 125 / 281
+  (ours 65 / 139); the others hit about the same. Their fights are not better played, they have three times the
+  stats.
+- Herd: first VV and Ryth alone (39 rounds), then 3-4 champions on the respawn round (5 of 6 times), ~25 rounds to
+  clear; VV or Marcella carried each bag 25 tiles to the centre altar, never intercepted.
+- Their VV hunted alone in our farming row: 10 kills, 0 deaths, 908 damage taken all game; dash in, then attack,
+  reset, attack (425-650 a hit). Our victims were alone, mid-recall, and never hit back.
+- Considered and not chosen (2026-11-13): holding the herd for its respawn like a prize, Jungle as the first
+  emblem on herd maps, holding the contested middle gold groups in the opening.
 
 ## Where v8 differs from Mite (next suggested improvements)
 
